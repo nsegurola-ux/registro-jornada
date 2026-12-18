@@ -6,17 +6,20 @@
   <meta name="theme-color" content="#172b4d">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="mobile-web-app-capable" content="yes">
-  <meta name="apple-mobile-web-app-title" content="Fichar">
+  <meta name="apple-mobile-web-app-title" content="Jornada">
   <link rel="manifest" href="manifest.json">
-  <link rel="icon" href="img/reloj.svg">
-  <title>Fichar jornada</title>
+  <link rel="icon" href="img/app.svg">
+  <title>Jornada y partes de obra</title>
   <style>
     * { box-sizing: border-box; }
     body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; background: #f1f2f4; color: #172b4d; font-size: 16px; }
-    header { background: #172b4d; color: #fff; padding: 14px 16px; padding-top: max(14px, env(safe-area-inset-top)); }
-    header b { font-size: 18px; display: block; }
+    header { background: #172b4d; color: #fff; padding: 12px 16px 0; padding-top: max(12px, env(safe-area-inset-top)); position: sticky; top: 0; z-index: 5; }
+    header b { font-size: 17px; display: block; }
     header span { font-size: 13px; opacity: .8; }
-    main { padding: 14px; max-width: 480px; margin: 0 auto; }
+    nav { display: flex; margin-top: 10px; }
+    nav a { flex: 1; text-align: center; padding: 10px 0 11px; color: #c7d1db; text-decoration: none; font-weight: 600; border-bottom: 3px solid transparent; }
+    nav a.activa { color: #fff; border-bottom-color: #4bce97; }
+    main { padding: 14px; max-width: 520px; margin: 0 auto; }
     .caja { background: #fff; border-radius: 10px; padding: 14px; margin-bottom: 12px; box-shadow: 0 1px 2px rgba(0,0,0,.08); }
     .estado { font-size: 17px; border-left: 5px solid #8590a2; }
     .estado.dentro { border-left-color: #22a06b; background: #f0fff8; }
@@ -26,8 +29,11 @@
     button:disabled { opacity: .55; }
     .entrada { background: #1f845a; color: #fff; }
     .salida { background: #c9372c; color: #fff; }
-    .sec { background: #e9f2ff; color: #0c66e4; font-size: 16px; padding: 12px; font-weight: 600; }
-    input[type=text], input[type=datetime-local] { width: 100%; font-size: 16px; padding: 10px; border: 1px solid #b7bfcc; border-radius: 8px; margin: 4px 0 8px; }
+    .sec { background: #e9f2ff; color: #0c66e4; font-size: 15px; padding: 11px; font-weight: 600; }
+    .chip { width: auto; display: inline-block; font-size: 14px; padding: 8px 12px; margin: 3px 4px 3px 0; background: #e9f2ff; color: #0c66e4; border-radius: 18px; font-weight: 600; }
+    input[type=text], input[type=date], input[type=datetime-local], input[type=number], select, textarea {
+      width: 100%; font-size: 16px; padding: 10px; border: 1px solid #b7bfcc; border-radius: 8px; margin: 4px 0 8px; background: #fff; font-family: inherit; color: inherit; }
+    textarea { min-height: 70px; resize: vertical; }
     label { font-size: 13px; font-weight: 600; color: #44546f; display: block; margin-top: 6px; }
     .suave { color: #626f86; font-size: 13px; }
     .aviso { padding: 10px 12px; border-radius: 8px; margin: 8px 0; font-size: 14px; }
@@ -38,10 +44,21 @@
     td.n { text-align: right; }
     details summary { color: #0c66e4; cursor: pointer; font-size: 14px; margin: 6px 0; }
     a { color: #0c66e4; }
+    .persona { display: flex; gap: 6px; align-items: center; }
+    .persona input { margin: 3px 0; }
+    .persona .nom { flex: 1 1 auto; }
+    .persona .hrs { flex: 0 0 76px; text-align: right; }
+    .persona .x { flex: 0 0 40px; width: 40px; padding: 8px 0; font-size: 16px; margin: 0; background: #f1f2f4; color: #44546f; }
+    .fotos { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+    .fotos img { width: 72px; height: 72px; object-fit: cover; border-radius: 6px; }
+    .fila2 { display: flex; gap: 8px; } .fila2 > div { flex: 1; }
   </style>
 </head>
 <body>
-<header><b>⏱ Fichar jornada</b><span id="sub">Cargando…</span></header>
+<header>
+  <b>Jornada y partes de obra</b><span id="sub">Cargando…</span>
+  <nav id="nav" style="display:none"><a href="#" data-v="fichar">⏱ Fichar</a><a href="#" data-v="parte">📋 Parte de obra</a></nav>
+</header>
 <main id="app"></main>
 <script src="js/comun.js"></script>
 <script>
@@ -50,34 +67,52 @@
   const app = document.getElementById('app');
   const $ = id => document.getElementById(id);
   const qs = new URLSearchParams(location.search);
+
   // El enlace trae ?key=...&tablero=...; se recuerdan por si el móvil abre la app sin ellos
   if (PU.KEY && qs.get('tablero')) localStorage.setItem('rj_enlace', JSON.stringify({ key: PU.KEY, tablero: qs.get('tablero').trim() }));
   const guardado = JSON.parse(localStorage.getItem('rj_enlace') || '{}');
   const KEY = PU.KEY || guardado.key || '', TABLERO = (qs.get('tablero') || guardado.tablero || '').trim();
   const CLAVE_TOKEN = 'rj_token_' + KEY.slice(0, 8);
-  let token, yo, tablero, idCard, estado, tramosHoy = [];
+  let token, yo, tablero, aj, nombres = {}, idCard, estado, tramosHoy = [], vista = localStorage.getItem('rj_vista') || 'fichar';
+  let relojTimer, obrasCache = null, fotos = [];
 
   // Guarda el token que devuelve Trello tras autorizar (#token=...)
   const m = /token=([0-9a-zA-Z]+)/.exec(location.hash);
   if (m) { localStorage.setItem(CLAVE_TOKEN, m[1]); history.replaceState(null, '', location.pathname + location.search); }
   token = localStorage.getItem(CLAVE_TOKEN);
 
-  function aviso(clase, texto) { return '<div class="aviso ' + clase + '">' + PU.esc(texto) + '</div>'; }
+  const aviso = (clase, texto) => '<div class="aviso ' + clase + '">' + PU.esc(texto) + '</div>';
 
   async function api(metodo, ruta, params, cuerpo) {
     const u = new URL('https://api.trello.com/1/' + ruta);
     u.searchParams.set('key', KEY); u.searchParams.set('token', token);
     if (params) for (const k in params) if (params[k] != null) u.searchParams.set(k, params[k]);
-    const r = await fetch(u.href, { method: metodo, body: cuerpo ? new URLSearchParams(cuerpo) : undefined });
+    let body;
+    if (cuerpo instanceof FormData) { cuerpo.append('key', KEY); cuerpo.append('token', token); body = cuerpo; }
+    else if (cuerpo) body = new URLSearchParams(cuerpo);
+    const r = await fetch(u.href, { method: metodo, body });
     if (r.status === 401) { localStorage.removeItem(CLAVE_TOKEN); token = null; throw Object.assign(new Error('La conexión con Trello ha caducado.'), { sinAuth: true }); }
     if (!r.ok) throw new Error('Trello respondió ' + r.status + ': ' + (await r.text()).slice(0, 150));
     return r.json();
   }
 
+  async function comentariosTablero(desdeMs, hastaMs) {
+    const acc = [];
+    let before = hastaMs ? new Date(hastaMs).toISOString() : null;
+    for (let i = 0; i < 20; i++) {
+      const p = await api('GET', 'boards/' + tablero.id + '/actions', { filter: 'commentCard', limit: 1000, since: new Date(desdeMs).toISOString(), before, fields: 'data,date,idMemberCreator', memberCreator: 'false' });
+      acc.push.apply(acc, p);
+      if (p.length < 1000) break;
+      before = p[p.length - 1].id;
+    }
+    return acc;
+  }
+
   function pedirAutorizacion(motivo) {
     $('sub').textContent = 'Conectar con Trello';
+    $('nav').style.display = 'none';
     app.innerHTML = '<div class="caja">' + (motivo ? aviso('alerta', motivo) : '') +
-      '<p>Para fichar desde el móvil, conecta esta página con tu cuenta de Trello. Solo se hace una vez.</p>' +
+      '<p>Para fichar y hacer partes desde el móvil, conecta esta página con tu cuenta de Trello. Solo se hace una vez.</p>' +
       '<p class="suave">Trello te avisará de que la aplicación no sigue sus directrices de privacidad: es normal en aplicaciones propias. Pulsa <b>Permitir</b>.</p>' +
       '<button class="entrada" id="bAut">Conectar con Trello</button></div>';
     $('bAut').onclick = () => {
@@ -87,40 +122,20 @@
     };
   }
 
-  async function buscarTarjeta() {
-    const cards = await api('GET', 'boards/' + tablero.id + '/cards', { fields: 'name' });
-    const c = cards.find(x => x.name.indexOf('⏱ Registro de jornada') === 0);
-    if (c) return c.id;
-    const lists = await api('GET', 'boards/' + tablero.id + '/lists', { fields: 'name' });
-    if (!lists.length) throw new Error('El tablero no tiene listas.');
-    const n = await api('POST', 'cards', null, {
-      idList: lists[0].id, pos: 'bottom', name: '⏱ Registro de jornada (no borrar ni archivar)',
-      desc: 'Aquí se guardan los fichajes de entrada y salida del Power-Up «Registro de jornada». No borres esta tarjeta ni sus comentarios: es el registro legal de jornada (conservar 4 años).'
-    });
-    return n.id;
-  }
-
-  async function cargarEstado() {
-    const acc = [];
-    let before = null;
-    const since = new Date(Date.now() - 4 * 24 * PU.H).toISOString();
-    for (let i = 0; i < 10; i++) {
-      const p = await api('GET', 'boards/' + tablero.id + '/actions', { filter: 'commentCard', limit: 1000, since, before, fields: 'data,date,idMemberCreator', memberCreator: 'false' });
-      acc.push.apply(acc, p);
-      if (p.length < 1000) break;
-      before = p[p.length - 1].id;
-    }
-    const ev = PU.eventos(acc).filter(e => e.idMiembro === yo.id);
-    const ult = ev[ev.length - 1];
-    estado = ult && ult.tipo === 'E' ? ult : null;
-    if (estado) estado.olvido = Date.now() - estado.t > 16 * PU.H;
-    const hoy = PU.dia(Date.now());
-    tramosHoy = PU.tramos(ev, 16).filter(x => PU.dia(x.entrada || x.salida) === hoy);
+  async function leerAjustes() {
+    const def = { empresa: '', cif: '', ubicacion: true, listas: [], horasOlvido: 16 };
+    try {
+      const pd = await api('GET', 'boards/' + tablero.id + '/pluginData');
+      for (const x of pd) {
+        try { const v = JSON.parse(x.value); if (v && v.ajustes) return Object.assign(def, v.ajustes); } catch (e) { /* otro plugin */ }
+      }
+    } catch (e) { /* sin ajustes */ }
+    return def;
   }
 
   async function iniciar() {
     if (!KEY || !TABLERO) {
-      app.innerHTML = '<div class="caja">' + aviso('error', 'Enlace incompleto. Pide a tu encargado el enlace de fichar (está en los Ajustes del Power-Up en Trello).') + '</div>';
+      app.innerHTML = '<div class="caja">' + aviso('error', 'Enlace incompleto. Pide a tu encargado el enlace (está en los Ajustes del Power-Up en Trello).') + '</div>';
       $('sub').textContent = ''; return;
     }
     if (!token) return pedirAutorizacion();
@@ -128,17 +143,62 @@
     try {
       [yo, tablero] = await Promise.all([api('GET', 'members/me', { fields: 'fullName,username' }), api('GET', 'boards/' + TABLERO, { fields: 'name' })]);
       $('sub').textContent = yo.fullName + ' · ' + tablero.name;
-      await cargarEstado();
-      pintar();
+      const [a, miembros] = await Promise.all([leerAjustes(), api('GET', 'boards/' + tablero.id + '/members', { fields: 'fullName' })]);
+      aj = a;
+      for (const x of miembros) nombres[x.id] = x.fullName;
+      $('nav').style.display = 'flex';
+      mostrar(vista);
     } catch (e) {
       if (e.sinAuth) return pedirAutorizacion(e.message);
       app.innerHTML = '<div class="caja">' + aviso('error', e.message) + '<button class="sec" onclick="location.reload()">Reintentar</button></div>';
     }
   }
 
-  let relojTimer;
-  function pintar() {
+  document.querySelectorAll('#nav a').forEach(a => a.onclick = ev => { ev.preventDefault(); mostrar(a.dataset.v); });
+
+  function mostrar(v) {
+    vista = v; localStorage.setItem('rj_vista', v);
+    document.querySelectorAll('#nav a').forEach(a => a.classList.toggle('activa', a.dataset.v === v));
     clearInterval(relojTimer);
+    window.scrollTo(0, 0);
+    if (v === 'parte') return iniciarParte();
+    app.innerHTML = '<div class="caja suave">Cargando…</div>';
+    cargarEstado().then(pintarFichar).catch(errorGeneral);
+  }
+
+  function errorGeneral(e) {
+    if (e && e.sinAuth) return pedirAutorizacion(e.message);
+    app.innerHTML = '<div class="caja">' + aviso('error', (e && e.message) || String(e)) + '<button class="sec" onclick="location.reload()">Reintentar</button></div>';
+  }
+
+  // ======================= FICHAR =======================
+  async function cargarEstado() {
+    const acc = await comentariosTablero(Date.now() - 4 * 24 * PU.H);
+    const ev = PU.eventos(acc).filter(e => e.idMiembro === yo.id);
+    const ult = ev[ev.length - 1];
+    estado = ult && ult.tipo === 'E' ? ult : null;
+    if (estado) estado.olvido = Date.now() - estado.t > (aj.horasOlvido || 16) * PU.H;
+    const hoy = PU.dia(Date.now());
+    tramosHoy = PU.tramos(ev, aj.horasOlvido).filter(x => PU.dia(x.entrada || x.salida) === hoy);
+  }
+
+  async function tarjetaRegistro() {
+    if (idCard) return idCard;
+    const cards = await api('GET', 'boards/' + tablero.id + '/cards', { fields: 'name' });
+    const c = (aj.idCardRegistro && cards.find(x => x.id === aj.idCardRegistro)) || cards.find(x => x.name.indexOf('⏱ Registro de jornada') === 0);
+    if (c) return (idCard = c.id);
+    const lists = await api('GET', 'boards/' + tablero.id + '/lists', { fields: 'name' });
+    if (!lists.length) throw new Error('El tablero no tiene listas.');
+    const idList = (aj.idListRegistro && lists.find(l => l.id === aj.idListRegistro)) ? aj.idListRegistro : lists[0].id;
+    const n = await api('POST', 'cards', null, {
+      idList, pos: 'bottom', name: '⏱ Registro de jornada (no borrar ni archivar)',
+      desc: 'Aquí se guardan los fichajes de entrada y salida del Power-Up «Registro de jornada». No borres esta tarjeta ni sus comentarios: es el registro legal de jornada (conservar 4 años).'
+    });
+    return (idCard = n.id);
+  }
+
+  function pintarFichar() {
+    if (vista !== 'fichar') return;
     let h = '<div class="caja"><div class="reloj" id="reloj"></div><div class="fecha">' + new Date().toLocaleDateString('es-ES', { weekday: 'long', day: 'numeric', month: 'long' }) + '</div></div>';
     if (estado) {
       h += '<div class="caja estado dentro">🟢 <b>Jornada iniciada</b> a las <b>' + PU.fHora(estado.t) + '</b>' +
@@ -150,7 +210,7 @@
       h += '<button class="entrada" id="bF" data-tipo="E">Fichar ENTRADA</button>';
     }
     h += '<div class="caja"><label>Nota (opcional)</label><input type="text" id="nota" maxlength="200" placeholder="Ej.: salgo a comer, médico…">' +
-      '<label style="font-weight:400"><input type="checkbox" id="ubi" checked> Añadir mi ubicación</label>' +
+      (aj.ubicacion !== false ? '<label style="font-weight:400"><input type="checkbox" id="ubi" checked> Añadir mi ubicación</label>' : '') +
       '<details id="olv"><summary>¿Olvidaste fichar? Poner otra hora</summary><label>Hora real</label><input type="datetime-local" id="horaReal" value="' + PU.aInputLocal(Date.now()) + '">' +
       '<p class="suave">Quedará marcado como hora declarada. La nota es obligatoria (motivo).</p></details><div id="msg"></div></div>';
     if (tramosHoy.length) {
@@ -159,14 +219,22 @@
         '</td><td class="n">' + (x.entrada && x.salida ? PU.fDur(x.ms) : '') + '</td></tr>').join('') +
         '<tr><td><b>Total cerrado</b></td><td class="n"><b>' + PU.fDur(tot) + '</b></td></tr></table></div>';
     }
-    h += '<p class="suave" style="text-align:center">Añade esta página a la pantalla de inicio para tenerla como una app.<br><a href="#" id="salir">Desconectar este móvil</a></p>';
+    h += pie();
     app.innerHTML = h;
     const tic = () => {
+      if (!$('reloj')) return clearInterval(relojTimer);
       $('reloj').textContent = PU.fHora(Date.now()) + ':' + PU.pad(new Date().getSeconds());
       if ($('llevas') && estado) $('llevas').textContent = 'Llevas ' + PU.fDur(Date.now() - estado.t);
     };
     tic(); relojTimer = setInterval(tic, 1000);
     $('bF').onclick = () => fichar($('bF').dataset.tipo);
+    activarPie();
+  }
+
+  function pie() {
+    return '<p class="suave" style="text-align:center">Añade esta página a la pantalla de inicio para tenerla como una app.<br><a href="#" id="salir">Desconectar este móvil</a></p>';
+  }
+  function activarPie() {
     $('salir').onclick = ev => { ev.preventDefault(); if (confirm('¿Desconectar este móvil de Trello?')) { localStorage.removeItem(CLAVE_TOKEN); location.reload(); } };
   }
 
@@ -185,11 +253,11 @@
     $('bF').disabled = true;
     msg('info', 'Registrando…');
     try {
-      const ubic = $('ubi').checked ? await PU.ubicacion() : null;
-      if (!idCard) idCard = await buscarTarjeta();
-      await api('POST', 'cards/' + idCard + '/actions/comments', null, { text: PU.textoFichaje({ tipo, hora, declarada: manual, ubic, nota }) });
+      const ubic = $('ubi') && $('ubi').checked ? await PU.ubicacion() : null;
+      const id = await tarjetaRegistro();
+      await api('POST', 'cards/' + id + '/actions/comments', null, { text: PU.textoFichaje({ tipo, hora, declarada: manual, ubic, nota }) });
       await cargarEstado();
-      pintar();
+      pintarFichar();
       $('msg').innerHTML = aviso('ok', '✔ ' + (tipo === 'E' ? 'Entrada' : 'Salida') + ' registrada a las ' + PU.fHora(hora) + (ubic ? ' (con ubicación)' : ''));
       if (navigator.vibrate) navigator.vibrate(120);
     } catch (e) {
@@ -199,7 +267,177 @@
     }
   }
 
-  document.addEventListener('visibilitychange', () => { if (!document.hidden && yo) cargarEstado().then(pintar).catch(() => {}); });
+  // ======================= PARTE DE OBRA =======================
+  async function obras() {
+    if (obrasCache) return obrasCache;
+    const lists = await api('GET', 'boards/' + tablero.id + '/lists', { cards: 'open', card_fields: 'name', fields: 'name' });
+    const filtro = aj.listas && aj.listas.length ? new Set(aj.listas) : null;
+    obrasCache = lists.filter(l => !filtro || filtro.has(l.id))
+      .map(l => ({ lista: l.name, cards: (l.cards || []).filter(c => c.name.indexOf('⏱ Registro de jornada') !== 0) }))
+      .filter(g => g.cards.length);
+    return obrasCache;
+  }
+
+  async function iniciarParte() {
+    app.innerHTML = '<div class="caja suave">Cargando obras…</div>';
+    let grupos;
+    try { grupos = await obras(); } catch (e) { return errorGeneral(e); }
+    if (vista !== 'parte') return;
+    const ultima = localStorage.getItem('rj_obra') || '';
+    fotos = [];
+    app.innerHTML =
+      '<div class="caja">' +
+        '<label>Obra</label><select id="obra"><option value="">— Elige la obra —</option>' +
+        grupos.map(g => '<optgroup label="' + PU.esc(g.lista) + '">' + g.cards.map(c => '<option value="' + c.id + '"' + (c.id === ultima ? ' selected' : '') + '>' + PU.esc(c.name) + '</option>').join('') + '</optgroup>').join('') +
+        '</select>' +
+        '<div class="fila2"><div><label>Fecha</label><input type="date" id="fecha" value="' + PU.dia(Date.now()) + '"></div>' +
+        '<div><label>Tiempo</label><select id="clima"><option></option><option>Despejado</option><option>Nublado</option><option>Lluvia</option><option>Viento</option><option>Calor extremo</option><option>Helada / nieve</option></select></div></div>' +
+        '<label>Responsable</label><input type="text" id="resp" value="' + PU.esc(yo.fullName) + '">' +
+        '<div id="previo"></div>' +
+      '</div>' +
+      '<div class="caja"><b>Personal en esta obra</b>' +
+        '<div id="fichados" class="suave"></div>' +
+        '<div id="personal"></div>' +
+        '<button class="sec" id="bOtra">+ Añadir otra persona</button>' +
+      '</div>' +
+      '<div class="caja">' +
+        '<label>Trabajos realizados *</label><textarea id="trabajos" rows="4"></textarea>' +
+        '<label>Materiales empleados</label><textarea id="materiales" rows="3"></textarea>' +
+        '<label>Maquinaria y medios auxiliares</label><textarea id="medios" rows="2"></textarea>' +
+        '<label>Incidencias / seguridad</label><textarea id="incidencias" rows="2"></textarea>' +
+        '<label>Observaciones / pendiente</label><textarea id="observaciones" rows="2"></textarea>' +
+      '</div>' +
+      '<div class="caja"><b>Fotos</b> <span class="suave">(se adjuntan a la tarjeta de la obra)</span>' +
+        '<input type="file" id="fFotos" accept="image/*" multiple style="display:none">' +
+        '<button class="sec" id="bFotos">📷 Hacer o elegir fotos</button><div class="fotos" id="vistaFotos"></div>' +
+      '</div>' +
+      '<div id="msgP"></div>' +
+      '<button class="entrada" id="bGuardarP">Guardar parte</button>' + pie();
+    $('obra').onchange = () => { localStorage.setItem('rj_obra', $('obra').value); comprobarPrevio(); };
+    $('fecha').onchange = () => { cargarFichados(); comprobarPrevio(); };
+    $('bOtra').onclick = () => persona({});
+    $('bFotos').onclick = () => $('fFotos').click();
+    $('fFotos').onchange = () => {
+      for (const f of $('fFotos').files) {
+        fotos.push(f);
+        const img = document.createElement('img'); img.src = URL.createObjectURL(f); $('vistaFotos').appendChild(img);
+      }
+      $('fFotos').value = '';
+      $('bFotos').textContent = '📷 Añadir más fotos (' + fotos.length + ')';
+    };
+    $('bGuardarP').onclick = guardarParte;
+    activarPie();
+    cargarFichados();
+    comprobarPrevio();
+  }
+
+  function persona(p) {
+    const d = document.createElement('div');
+    d.className = 'persona';
+    d.innerHTML = '<input class="nom" type="text" placeholder="Nombre" value="' + PU.esc(p.n || '') + '">' +
+      '<input class="hrs" type="text" inputmode="decimal" placeholder="Horas" value="' + (p.h != null ? String(p.h).replace('.', ',') : '') + '">' +
+      '<button class="x" title="Quitar">✕</button>';
+    d.querySelector('.x').onclick = () => { d.remove(); if (p.chip) p.chip.disabled = false; };
+    $('personal').appendChild(d);
+    if (!p.n) d.querySelector('.nom').focus();
+  }
+
+  async function cargarFichados() {
+    const diaSel = $('fecha').value, cont = $('fichados');
+    cont.textContent = 'Buscando quién ha fichado…';
+    try {
+      const d0 = PU.diaAms(diaSel);
+      const acc = await comentariosTablero(d0 - 24 * PU.H, d0 + 3 * 24 * PU.H);
+      if (!$('fecha') || $('fecha').value !== diaSel) return;
+      const ids = [];
+      for (const x of PU.tramos(PU.eventos(acc), aj.horasOlvido)) if (PU.dia(x.entrada || x.salida) === diaSel && ids.indexOf(x.idMiembro) < 0) ids.push(x.idMiembro);
+      cont.innerHTML = ids.length ? 'Han fichado ese día (toca para añadir):<br>' : 'Nadie ha fichado la jornada ese día.';
+      for (const id of ids) {
+        const b = document.createElement('button');
+        b.className = 'chip'; b.textContent = '+ ' + (nombres[id] || 'Usuario');
+        b.onclick = () => { b.disabled = true; persona({ n: nombres[id] || '', chip: b }); };
+        cont.appendChild(b);
+      }
+    } catch (e) { cont.textContent = 'No se pudieron leer los fichajes.'; }
+  }
+
+  async function comprobarPrevio() {
+    const idObra = $('obra').value, f = $('fecha').value;
+    $('previo').innerHTML = '';
+    if (!idObra) return;
+    try {
+      const acc = await api('GET', 'cards/' + idObra + '/actions', { filter: 'commentCard', limit: 1000, fields: 'data,date', memberCreator_fields: 'fullName' });
+      if ($('obra').value !== idObra || $('fecha').value !== f) return;
+      const prev = PU.leerPartes(acc).find(p => p.fecha === f);
+      if (prev) $('previo').innerHTML = aviso('alerta', 'Ya hay un parte de esta obra del ' + PU.fDia(f) + ' (de ' + prev._autor + '). Si guardas otro, el nuevo sustituye al anterior.');
+    } catch (e) { /* no crítico */ }
+  }
+
+  function comprimir(file) {
+    return new Promise(ok => {
+      const img = new Image();
+      img.onload = () => {
+        const max = 1600, s = Math.min(1, max / Math.max(img.width, img.height));
+        const c = document.createElement('canvas');
+        c.width = Math.round(img.width * s); c.height = Math.round(img.height * s);
+        c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+        c.toBlob(b => ok(b || file), 'image/jpeg', 0.82);
+      };
+      img.onerror = () => ok(file);
+      img.src = URL.createObjectURL(file);
+    });
+  }
+
+  async function guardarParte() {
+    const msg = (c, t) => { $('msgP').innerHTML = aviso(c, t); $('msgP').scrollIntoView({ behavior: 'smooth', block: 'center' }); };
+    const idObra = $('obra').value;
+    if (!idObra) return msg('error', 'Elige la obra.');
+    if (!$('fecha').value) return msg('error', 'Pon la fecha.');
+    if (!$('trabajos').value.trim()) return msg('error', 'Describe los trabajos realizados.');
+    const personal = [];
+    document.querySelectorAll('#personal .persona').forEach(d => {
+      const n = d.querySelector('.nom').value.trim();
+      if (!n) return;
+      const h = parseFloat(d.querySelector('.hrs').value.replace(',', '.'));
+      personal.push({ n, emp: aj.empresa || '', e: '', s: '', h: isNaN(h) ? null : h });
+    });
+    const nombreObra = $('obra').options[$('obra').selectedIndex].text;
+    const d = {
+      v: 1, fecha: $('fecha').value, obra: nombreObra, idCard: idObra,
+      resp: $('resp').value.trim(), clima: $('clima').value, personal,
+      trabajos: $('trabajos').value.trim(), materiales: $('materiales').value.trim(), medios: $('medios').value.trim(),
+      incidencias: $('incidencias').value.trim(), observaciones: $('observaciones').value.trim(), fotos: fotos.length || 0
+    };
+    const txt = PU.textoParte(d);
+    if (txt.length > 16000) return msg('error', 'El parte es demasiado largo. Acorta los textos.');
+    $('bGuardarP').disabled = true;
+    try {
+      for (let i = 0; i < fotos.length; i++) {
+        msg('info', 'Subiendo foto ' + (i + 1) + ' de ' + fotos.length + '…');
+        const blob = await comprimir(fotos[i]);
+        const nombre = 'Parte ' + PU.fDia(d.fecha).replace(/\//g, '-') + ' - foto ' + (i + 1) + '.jpg';
+        const fd = new FormData();
+        fd.append('file', blob, nombre); fd.append('name', nombre);
+        await api('POST', 'cards/' + idObra + '/attachments', null, fd);
+      }
+      msg('info', 'Guardando parte…');
+      await api('POST', 'cards/' + idObra + '/actions/comments', null, { text: txt });
+      const imp = PU.url('imprimir.html').replace(/\?key=[^#]*/, '') + '#p=' + PU.aB64(Object.assign({}, d, { empresa: aj.empresa, cif: aj.cif }));
+      app.innerHTML = '<div class="caja">' + aviso('ok', '✔ Parte del ' + PU.fDia(d.fecha) + ' guardado en «' + nombreObra + '»' + (fotos.length ? ' con ' + fotos.length + ' foto(s)' : '') + '.') +
+        '<button class="sec" id="bImp">🖨 Ver / imprimir / PDF</button>' +
+        '<button class="entrada" id="bNuevo">Hacer otro parte</button></div>' + pie();
+      $('bImp').onclick = () => window.open(imp, '_blank');
+      $('bNuevo').onclick = iniciarParte;
+      activarPie();
+      if (navigator.vibrate) navigator.vibrate(120);
+    } catch (e) {
+      if (e.sinAuth) return pedirAutorizacion(e.message);
+      $('bGuardarP').disabled = false;
+      msg('error', 'No se pudo guardar: ' + e.message + (fotos.length ? ' (revisa en la tarjeta si alguna foto ya se subió)' : ''));
+    }
+  }
+
+  document.addEventListener('visibilitychange', () => { if (!document.hidden && yo && vista === 'fichar') cargarEstado().then(pintarFichar).catch(() => {}); });
   iniciar();
 })();
 </script>
