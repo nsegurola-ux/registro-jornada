@@ -33,6 +33,9 @@
       '<label>Listas cuyas tarjetas son obras (para elegir la obra del parte en el móvil)</label>' +
       '<p class="suave">Si no marcas ninguna, salen todas.</p>' +
       lists.map(l => '<label style="font-weight:400;margin:2px 0"><input type="checkbox" class="lst" value="' + l.id + '"' + ((aj.listas || []).indexOf(l.id) >= 0 ? ' checked' : '') + '> ' + PU.esc(l.name) + '</label>').join('') +
+      '<label>Google Drive — ID de cliente (para abrir los partes con fotos desde Trello)</label>' +
+      '<input type="text" id="gcid" placeholder="123456789-abc….apps.googleusercontent.com" value="' + PU.esc(aj.googleClientId || '') + '">' +
+      '<p class="suave">Opcional. Con él, el PDF de cada parte se guarda también en Google Drive («Partes de obra / obra») y la lista «📋 Partes de obra» de la tarjeta lo abre con las fotos. Cómo conseguirlo: ver INSTALAR.md.</p>' +
       '<button class="mod-primary" id="bGuardar">Guardar</button><div id="msg"></div>' +
       '<h3>📱 Fichar y partes desde el móvil</h3>' +
       '<p class="suave">La app de Trello del móvil no muestra los botones del Power-Up. Envía este enlace a cada trabajador (WhatsApp, correo…): sirve para fichar y para hacer partes de obra con fotos. ' +
@@ -50,6 +53,7 @@
         empresa: $('empresa').value.trim().slice(0, 120), cif: $('cif').value.trim().slice(0, 20), centro: $('centro').value.trim().slice(0, 200),
         ubicacion: $('ubicacion').checked, horasOlvido: Math.min(48, Math.max(6, Number($('horas').value) || 16)),
         idListRegistro: $('lista').value,
+        googleClientId: $('gcid').value.trim().slice(0, 200),
         listas: Array.from(document.querySelectorAll('.lst:checked')).map(c => c.value)
       });
       try { await t.set('board', 'shared', 'ajustes', nuevo); t.closePopup(); }
