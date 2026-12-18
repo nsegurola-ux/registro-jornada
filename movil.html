@@ -105,7 +105,7 @@
     document.head.appendChild(l);
   }
   // Actualización automática: si hay versión nueva publicada, se descarga y la app se recarga sola
-  const VERSION = '2026-12-18i';
+  const VERSION = '2026-12-18j';
   fetch('version.txt?' + Date.now(), { cache: 'no-store' }).then(r => r.ok ? r.text() : '').then(v => {
     v = (v || '').trim();
     if (!v || v === VERSION || sessionStorage.getItem('rj_act') === v) return;
@@ -481,6 +481,7 @@
       }
       msg('info', 'Guardando parte…');
       await api('POST', 'cards/' + idObra + '/actions/comments', null, { text: PU.textoParte(d) });
+      try { msg('info', 'Apuntando el parte en la lista de la obra…'); await PU.apuntarParte(api, idObra, d); } catch (e) { if (e.sinAuth) throw e; }
       const imp = PU.url('imprimir.html') + '#p=' + PU.aB64(Object.assign({}, d, { empresa: aj.empresa, cif: aj.cif }));
       app.innerHTML = '<div class="caja">' + aviso('ok', '✔ Parte del ' + PU.fDia(d.fecha) + ' guardado en «' + nombreObra + '»' + (fotos.length ? ' con ' + fotos.length + ' foto(s)' : '') +
           (d.pdfId ? '. El PDF' + (fotos.length ? ' con las fotos' : '') + ' está adjunto en la tarjeta.' : '.')) +
