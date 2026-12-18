@@ -5,6 +5,7 @@
   <link rel="stylesheet" href="https://p.trellocdn.com/power-up.min.css">
   <link rel="stylesheet" href="css/estilo.css">
   <script src="https://p.trellocdn.com/power-up.min.js"></script>
+  <script src="https://accounts.google.com/gsi/client" async></script>
 </head>
 <body>
 <div id="app"><p class="suave">Cargando…</p></div>
@@ -146,6 +147,9 @@
     if (!d.fecha) return msg('error', 'Pon la fecha del parte.');
     if (!d.trabajos) return msg('error', 'Describe los trabajos realizados.');
     if (PU.textoParte(d).length > 15000) return msg('error', 'El parte es demasiado largo para un comentario de Trello. Acorta los textos.');
+    // Permiso de Google Drive: se pide aquí, en el mismo clic (si no, el navegador bloquea su ventanita)
+    const pTokG = aj.googleClientId ? PU.tokenGoogleVentana(aj.googleClientId) : null;
+    if (pTokG) pTokG.catch(() => {});
     $('bGuardar').disabled = true;
     msg('info', 'Guardando…');
     try {
@@ -162,7 +166,7 @@
       }
       if (ids.length) d.fotosIds = ids;
       // PDF del parte adjunto a la tarjeta: es lo que se envía al cliente
-      let avisoPdf = '';
+      let avisoPdf = '', avisoDrive = '';
       try {
         msg('info', 'Creando el PDF del parte…');
         const blob = await PU.pdfParte(d, imgs, yo.fullName);
@@ -171,6 +175,11 @@
         const fd = new FormData(); fd.append('file', blob, nombrePdf); fd.append('name', nombrePdf); fd.append('mimeType', 'application/pdf');
         const at = await PU.api(t, 'POST', 'cards/' + card.id + '/attachments', null, fd);
         if (at && at.id) { d.pdfId = at.id; d.pdfNombre = nombrePdf; }
+        // Copia en Google Drive: su enlace abre el PDF con fotos desde la lista de la tarjeta
+        if (pTokG) {
+          try { msg('info', 'Guardando el PDF en Google Drive…'); d.driveUrl = await PU.subirDrive(await pTokG, blob, nombrePdf, card.name); }
+          catch (e) { avisoDrive = ' No se pudo guardar en Google Drive: ' + e.message + '.'; }
+        }
       } catch (e) {
         if (e.sinAuth) throw e;
         avisoPdf = ' (no se pudo crear el PDF: ' + e.message + ')';
@@ -182,7 +191,7 @@
       acciones = await PU.comentariosTarjeta(t, card.id);
       partes = leerPartes(acciones);
       pintarHistorial();
-      msg(avisoPdf ? 'alerta' : 'ok', 'Parte del ' + PU.fDia(d.fecha) + ' guardado en la tarjeta' + (d.pdfNombre ? '. PDF adjunto: «' + d.pdfNombre + '»' : '') + avisoPdf + '.');
+      msg(avisoPdf || avisoDrive ? 'alerta' : 'ok', 'Parte del ' + PU.fDia(d.fecha) + ' guardado en la tarjeta' + (d.pdfNombre ? '. PDF adjunto: «' + d.pdfNombre + '»' : '') + avisoPdf + '.' + (d.driveUrl ? ' También en Google Drive.' : '') + avisoDrive);
       t.alert({ message: '✔ Parte de obra guardado', display: 'success' });
     } catch (e) {
       if (e.sinAuth) return PU.pintarAutorizar(t, app, iniciar, e.message);
