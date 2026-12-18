@@ -15,7 +15,7 @@
   const t = PU.iframe();
   const app = document.getElementById('app');
   const $ = id => document.getElementById(id);
-  let card, yo, aj, nombres, acciones, evs, partes;
+  let card, yo, aj, nombres, acciones, partes;
 
   async function iniciar() {
     app.innerHTML = '<p class="suave">Cargando…</p>';
@@ -26,10 +26,9 @@
       nombres = await PU.miembros(t);
       if (!(await PU.autorizado(t))) return PU.pintarAutorizar(t, app, iniciar);
       acciones = await PU.comentariosTarjeta(t, card.id);
-      evs = PU.eventos(acciones);
       partes = leerPartes(acciones);
       pintar();
-      cargarPersonal(PU.dia(Date.now()));
+      cargarFichados(PU.dia(Date.now()));
     } catch (e) { app.innerHTML = ''; PU.errorEn(app, e, t, iniciar); }
   }
 
@@ -51,10 +50,10 @@
         '<div><label>Responsable / encargado</label><input type="text" id="resp" value="' + PU.esc(yo.fullName) + '"></div>' +
         '<div><label>Tiempo</label><select id="clima"><option></option><option>Despejado</option><option>Nublado</option><option>Lluvia</option><option>Viento</option><option>Calor extremo</option><option>Helada / nieve</option></select></div>' +
       '</div>' +
-      '<h3>Personal en obra</h3>' +
-      '<p class="suave" id="infoPersonal"></p>' +
-      '<table><thead><tr><th>Nombre</th><th>Empresa</th><th>Entrada</th><th>Salida</th><th class="num">Horas</th><th></th></tr></thead><tbody id="personal"></tbody></table>' +
-      '<button id="bFila">+ Añadir persona (subcontrata, etc.)</button> <button id="bRecargar">↻ Volver a cargar desde fichajes</button>' +
+      '<h3>Personal en esta obra</h3>' +
+      '<div id="fichados"></div>' +
+      '<table><thead><tr><th>Nombre</th><th>Empresa</th><th>Desde</th><th>Hasta</th><th class="num">Horas en obra</th><th></th></tr></thead><tbody id="personal"></tbody></table>' +
+      '<button id="bFila">+ Añadir otra persona (subcontrata, etc.)</button>' +
       '<label>Trabajos realizados</label><textarea id="trabajos" rows="4"></textarea>' +
       '<label>Materiales empleados</label><textarea id="materiales" rows="3"></textarea>' +
       '<label>Maquinaria y medios auxiliares</label><textarea id="medios" rows="2"></textarea>' +
@@ -64,8 +63,7 @@
       '<button class="mod-primary" id="bGuardar">Guardar parte en la tarjeta</button>' +
       '<a class="button" id="bVer" target="_blank" rel="noopener" href="#">Vista para imprimir / PDF</a>' +
       '<h3>Partes anteriores de esta obra</h3><div id="hist"></div>';
-    $('fecha').onchange = () => cargarPersonal($('fecha').value);
-    $('bRecargar').onclick = () => cargarPersonal($('fecha').value);
+    $('fecha').onchange = () => cargarFichados($('fecha').value);
     $('bFila').onclick = () => fila({});
     $('bGuardar').onclick = guardar;
     $('bVer').onclick = () => { $('bVer').href = PU.url('imprimir.html') + '#p=' + PU.aB64(datos()); };
@@ -95,22 +93,31 @@
     $('personal').appendChild(tr);
   }
 
-  function cargarPersonal(diaSel) {
-    $('personal').innerHTML = '';
-    const tr = PU.tramos(evs, aj.horasOlvido).filter(x => PU.dia(x.entrada || x.salida) === diaSel);
-    for (const x of tr) {
-      fila({
-        n: nombres[x.idMiembro] || x.ev[0].autor || 'Desconocido',
-        e: x.entrada ? PU.fHora(x.entrada) : '', s: x.salida ? PU.fHora(x.salida) : '',
-        h: x.entrada && x.salida ? PU.hDec(x.ms) : ''
-      });
-    }
-    $('infoPersonal').textContent = tr.length
-      ? 'Cargado de los fichajes de esta obra del ' + PU.fDia(diaSel) + '. Puedes corregirlo; los fichajes no cambian.'
-      : 'No hay fichajes en esta obra el ' + PU.fDia(diaSel) + '. Añade el personal a mano.';
+  // Muestra como botones a quienes ficharon ese día, para añadirlos al parte con un clic
+  async function cargarFichados(diaSel) {
+    const cont = $('fichados');
+    cont.innerHTML = '<span class="suave">Buscando quién ha fichado el ' + PU.fDia(diaSel) + '…</span>';
     const previo = partes.find(p => p.fecha === diaSel);
     if (previo) msg('alerta', 'Ya hay un parte del ' + PU.fDia(diaSel) + ' (de ' + previo._autor + '). Si guardas otro, el nuevo sustituye al anterior.');
     else $('msg').innerHTML = '';
+    try {
+      const d0 = PU.diaAms(diaSel);
+      const acc = await PU.comentariosTablero(t, t.getContext().board, d0 - 24 * PU.H, d0 + 3 * 24 * PU.H);
+      const ids = [];
+      for (const x of PU.tramos(PU.eventos(acc), aj.horasOlvido)) {
+        if (PU.dia(x.entrada || x.salida) === diaSel && ids.indexOf(x.idMiembro) < 0) ids.push(x.idMiembro);
+      }
+      if ($('fecha').value !== diaSel) return;
+      if (!ids.length) { cont.innerHTML = '<span class="suave">Nadie ha fichado la jornada el ' + PU.fDia(diaSel) + '.</span>'; return; }
+      cont.innerHTML = '<span class="suave">Han fichado ese día (pulsa para añadir):</span> ';
+      for (const id of ids) {
+        const b = document.createElement('button');
+        b.textContent = '+ ' + (nombres[id] || 'Usuario');
+        b.style.margin = '3px 4px 0 0';
+        b.onclick = () => { fila({ n: nombres[id] || '' }); b.disabled = true; };
+        cont.appendChild(b);
+      }
+    } catch (e) { cont.innerHTML = '<span class="suave">No se pudieron leer los fichajes: ' + PU.esc(e.message) + '</span>'; }
   }
 
   function datos() {
@@ -186,6 +193,7 @@
     for (const k of ['trabajos', 'materiales', 'medios', 'incidencias', 'observaciones']) $(k).value = p[k] || '';
     $('personal').innerHTML = '';
     for (const x of p.personal || []) fila(x);
+    cargarFichados(p.fecha);
     msg('info', 'Cargado el parte del ' + PU.fDia(p.fecha) + '. Al guardar se creará una versión nueva que sustituye a la anterior.');
     window.scrollTo(0, 0);
   }
