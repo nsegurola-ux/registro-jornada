@@ -98,7 +98,10 @@ En el tablero, abre **Power-Ups → Personalizados → Registro de jornada → A
 4. A final de mes: **Registro de jornada** → fechas del mes → **Informe para firmar / PDF** y **CSV**. Guárdalos.
 
 ## A tener en cuenta
-- **Móvil**: la app de Trello para móvil no muestra todos los botones de los Power-Ups personalizados. Si en vuestros móviles no aparece «Fichar», abrid **trello.com en el navegador del móvil** y añadidlo a la pantalla de inicio. Probadlo antes de ponerlo en marcha.
+- **Móvil**: la app de Trello para móvil no muestra los botones de los Power-Ups personalizados. Para fichar desde el móvil hay una **página propia**:
+  - En los **Ajustes** del Power-Up, en «📱 Fichar desde el móvil», copia el enlace y envíaselo a cada trabajador.
+  - El trabajador lo abre en el móvil, pulsa **Conectar con Trello** una vez y lo añade a la pantalla de inicio. En Android: menú ⋮ → *Añadir a pantalla de inicio*. En iPhone: compartir → *Añadir a pantalla de inicio*.
+  - Guarda en la misma tarjeta «⏱ Registro de jornada». Aquí el móvil sí puede añadir la ubicación.
 - **Ubicación**: depende del navegador. Si no da permiso, se ficha igual, sin ubicación. Si la usáis, informad a los trabajadores (protección de datos) o desactivadla en Ajustes.
 - **Conservación legal (4 años)**: los comentarios los puede borrar su autor. Por eso conviene **guardar cada mes el PDF y el CSV** del registro en vuestra carpeta. Los trabajadores y sus representantes deben poder consultar su registro.
 - **Varios Trello**: en cada Trello nuevo repite los pasos 2 a 7. El paso 1 (alojamiento) se aprovecha.
