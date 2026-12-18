@@ -580,11 +580,11 @@
       app.innerHTML = '<div class="caja">' + aviso('ok', '✔ Parte del ' + PU.fDia(d.fecha) + ' guardado en «' + nombreObra + '»' + (fotos.length ? ' con ' + fotos.length + ' foto(s)' : '') +
           (d.pdfId ? '. El PDF' + (fotos.length ? ' con las fotos' : '') + ' está adjunto en la tarjeta.' : '.')) +
         (avisoPdf ? aviso('alerta', avisoPdf) : '') +
-        (pdfBlob ? '<button class="sec" id="bPdf">📄 Ver el PDF' + (fotos.length ? ' (con fotos)' : '') + '</button>' : '') +
+        (pdfBlob ? '<button class="sec" id="bPdf">📄 Ver / compartir el PDF' + (fotos.length ? ' (con fotos)' : '') + '</button>' : '') +
         '<button class="sec" id="bImp">🖨 Vista para imprimir</button>' +
         '<button class="sec" id="bVerP">📂 Ver los partes de esta obra</button>' +
         '<button class="entrada" id="bNuevo">Hacer otro parte</button></div>' + pie();
-      if (pdfBlob) { const u = URL.createObjectURL(pdfBlob); $('bPdf').onclick = () => abrirImpresion(u); }
+      if (pdfBlob) $('bPdf').onclick = () => verPdf(pdfBlob, 'Parte de obra ' + fDia + '.pdf');
       $('bImp').onclick = () => abrirImpresion(imp);
       $('bVerP').onclick = () => { localStorage.setItem('rj_obraVer', idObra); mostrar('partes'); };
       $('bNuevo').onclick = iniciarParte;
@@ -599,6 +599,17 @@
 
   // ======================= VER PARTES =======================
   function abrirImpresion(u) { const w = window.open(u, '_blank'); if (!w) location.href = u; }
+
+  // El PDF se abre con el menú «Compartir» del móvil (ver, guardar en Archivos, imprimir, enviar…);
+  // así la app no se queda atrapada en el PDF sin poder volver.
+  async function verPdf(blob, nombre) {
+    const f = new File([blob], nombre, { type: 'application/pdf' });
+    if (navigator.canShare && navigator.canShare({ files: [f] })) {
+      try { await navigator.share({ files: [f], title: nombre }); return; }
+      catch (e) { if (e.name === 'AbortError') return; }
+    }
+    abrirImpresion(URL.createObjectURL(blob));
+  }
 
   async function iniciarPartes() {
     app.innerHTML = '<div class="caja suave">Cargando obras…</div>';
