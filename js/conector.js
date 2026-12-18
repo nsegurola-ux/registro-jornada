@@ -45,7 +45,7 @@
     },
 
     'show-settings': function (t) {
-      return t.popup({ title: 'Ajustes del registro de jornada', url: PU.url('ajustes.html'), height: 460 });
+      return t.popup({ title: 'Ajustes del registro de jornada', url: PU.url('ajustes.html'), height: 620 });
     },
 
     'authorization-status': function (t) {
