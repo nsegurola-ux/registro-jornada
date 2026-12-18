@@ -2,6 +2,7 @@
 <html lang="es">
 <head>
   <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Imprimir — Registro de jornada</title>
   <style>
     body { font-family: Arial, Helvetica, sans-serif; color: #111; margin: 0; background: #e8e8e8; font-size: 12px; }
@@ -22,6 +23,13 @@
     .firmas div { flex: 1; border-top: 1px solid #111; padding-top: 4px; font-size: 11px; height: 60px; }
     .pie { font-size: 9.5px; color: #555; margin-top: 12px; }
     .av { font-size: 10px; color: #8a5a00; }
+    @media screen and (max-width: 760px) {
+      .hoja { width: auto; min-height: 0; margin: 8px; padding: 14px; }
+      .barra { flex-wrap: wrap; gap: 8px; padding: 8px; }
+      .barra button { font-size: 16px; padding: 10px 14px; }
+      .firmas { gap: 10px; }
+      th, td { font-size: 11px; padding: 3px; }
+    }
     @media print {
       body { background: #fff; }
       .barra { display: none; }
@@ -65,6 +73,19 @@
     cerrar.textContent = '✕ Cerrar';
     cerrar.onclick = () => enTrello.closeModal();
     extra.appendChild(abrir); extra.appendChild(cerrar);
+  }
+
+  if (!enTrello) {
+    // Fuera de Trello (p. ej. desde la app del móvil): botón para volver a la pantalla anterior
+    const volver = document.createElement('button');
+    volver.textContent = '← Volver';
+    volver.onclick = () => {
+      if (history.length > 1) history.back();
+      else if (window.opener) window.close();
+      else location.href = 'movil.html';
+    };
+    const barra = document.querySelector('.barra');
+    barra.insertBefore(volver, barra.firstChild);
   }
 
   if (tipo === 'p=') parte(d);
