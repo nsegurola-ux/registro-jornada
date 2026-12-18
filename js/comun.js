@@ -286,7 +286,9 @@
     const listas = await llamar('GET', 'cards/' + idCard + '/checklists', { fields: 'name' });
     let l = listas.find(x => x.name === LISTA_PARTES);
     if (!l) l = await llamar('POST', 'checklists', null, { idCard, name: LISTA_PARTES, pos: 'top' });
-    await llamar('POST', 'checklists/' + l.id + '/checkItems', null, { name: '[' + tituloParte(d) + '](' + enlaceParte(d) + ')', pos: 'top' });
+    // Si el parte tiene PDF (con las fotos dentro), la lista abre el PDF; si no, la hoja del parte
+    const destino = d.pdfId && d.idCard ? urlPdf(d) : enlaceParte(d);
+    await llamar('POST', 'checklists/' + l.id + '/checkItems', null, { name: '[' + tituloParte(d) + '](' + destino + ')', pos: 'top' });
   }
 
   // Reduce la foto a 1600 px en JPEG. Devuelve { blob, w, h } (w/h = 0 si no se pudo leer)
