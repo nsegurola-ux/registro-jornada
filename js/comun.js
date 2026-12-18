@@ -3,12 +3,13 @@
    Power-Up de Trello. Sin dependencias (solo la librería de Trello).
 
    Dónde se guardan los datos:
-   - Cada fichaje es un COMENTARIO en la tarjeta de la obra, escrito por
-     el propio trabajador. Trello pone la fecha y el autor en el servidor,
-     así que no se pueden falsear desde el móvil.
-   - Cada parte de obra es otro comentario en la tarjeta de la obra.
-   - Los datos rápidos (quién está dentro, ajustes) van en el almacenamiento
-     del Power-Up (pluginData), que solo hace de caché.
+   - Cada fichaje (entrada/salida de la jornada) es un COMENTARIO en la
+     tarjeta «⏱ Registro de jornada» del tablero, escrito por el propio
+     trabajador. Trello pone la fecha y el autor en el servidor, así que no
+     se pueden falsear desde el móvil.
+   - Cada parte de obra es un comentario en la tarjeta de su obra.
+   - Los ajustes y el estado del botón van en el almacenamiento del
+     Power-Up (pluginData), que solo hace de caché.
    ===================================================================== */
 (function (w) {
   'use strict';
@@ -189,7 +190,6 @@
       if (e && s) r.ms = s.t - e.t;
       if (aviso) r.avisos.push(aviso);
       if (aviso === 'En curso') r.ms = ahora - e.t;
-      if (e && s && e.idCard !== s.idCard) r.avisos.push('Salida fichada en otra obra: ' + s.obra);
       for (const x of r.ev) {
         if (x.declarada) r.avisos.push((x.tipo === 'E' ? 'Entrada' : 'Salida') + ' con hora declarada (registrada el ' + fFechaHora(x.tServidor) + ')');
         if (x.porOtro) r.avisos.push((x.tipo === 'E' ? 'Entrada' : 'Salida') + ' registrada por ' + x.autor);
@@ -222,23 +222,48 @@
     return ult;
   }
 
-  // Caché rápida (pluginData) para el texto del botón y las insignias
-  async function guardarCache(t, idYo, nombreYo, estado, cardAnterior) {
+  // Agrupa los tramos por trabajador y día (una jornada puede tener varios tramos: p. ej. pausa de comida)
+  function jornadas(trs) {
+    const g = {};
+    for (const x of trs) {
+      const k = x.idMiembro + '|' + dia(x.entrada || x.salida);
+      (g[k] = g[k] || { idMiembro: x.idMiembro, dia: dia(x.entrada || x.salida), tramos: [], ms: 0, avisos: [], notas: [] });
+      g[k].tramos.push(x);
+      if (x.entrada && x.salida) g[k].ms += x.ms;
+      g[k].avisos.push.apply(g[k].avisos, x.avisos);
+      g[k].notas.push.apply(g[k].notas, x.notas);
+    }
+    return Object.keys(g).map(k => g[k]).sort((a, b) => a.dia.localeCompare(b.dia));
+  }
+
+  // Tarjeta donde se guardan los fichajes (una por tablero). Se crea sola si no existe.
+  const NOMBRE_TARJETA = '⏱ Registro de jornada';
+  async function tarjetaRegistro(t, aj) {
+    const cards = await t.cards('id', 'name', 'idList');
+    let c = aj.idCardRegistro && cards.find(x => x.id === aj.idCardRegistro);
+    if (!c) c = cards.find(x => x.name.indexOf(NOMBRE_TARJETA) === 0);
+    if (!c) {
+      const lists = await t.lists('id', 'name');
+      const idList = (aj.idListRegistro && lists.find(l => l.id === aj.idListRegistro) ? aj.idListRegistro : lists[0] && lists[0].id);
+      if (!idList) throw new Error('El tablero no tiene listas donde crear la tarjeta del registro.');
+      c = await api(t, 'POST', 'cards', null, {
+        idList, pos: 'bottom', name: NOMBRE_TARJETA + ' (no borrar ni archivar)',
+        desc: 'Aquí se guardan los fichajes de entrada y salida del Power-Up «Registro de jornada». ' +
+          'Cada comentario es un fichaje. No borres esta tarjeta ni sus comentarios: es el registro legal de jornada (conservar 4 años).'
+      });
+    }
+    if (c.id !== aj.idCardRegistro) {
+      try { aj.idCardRegistro = c.id; await t.set('board', 'shared', 'ajustes', aj); } catch (e) { /* sin permiso: se busca por nombre */ }
+    }
+    return c.id;
+  }
+
+  // Caché rápida (pluginData) para el texto del botón
+  async function guardarCache(t, estado) {
     try {
-      if (estado) await t.set('member', 'private', 'abierto', { c: estado.idCard, n: estado.obra.slice(0, 80), t: estado.t });
+      if (estado) await t.set('member', 'private', 'abierto', { t: estado.t });
       else await t.remove('member', 'private', 'abierto');
     } catch (e) { /* caché no crítica */ }
-    const toca = async (idCard, dentro) => {
-      if (!idCard) return;
-      try {
-        const p = await t.get(idCard, 'shared', 'presentes', {});
-        if (dentro) p[idYo] = { n: (nombreYo || '').split(' ')[0].slice(0, 20), t: estado.t };
-        else delete p[idYo];
-        await t.set(idCard, 'shared', 'presentes', p);
-      } catch (e) { /* caché no crítica */ }
-    };
-    if (cardAnterior && (!estado || cardAnterior !== estado.idCard)) await toca(cardAnterior, false);
-    if (estado) await toca(estado.idCard, true);
   }
 
   // ---------- Ubicación (opcional) ----------
@@ -256,7 +281,7 @@
   }
 
   // ---------- Ajustes, obras y miembros ----------
-  const AJUSTES_DEF = { empresa: '', cif: '', centro: '', ubicacion: true, listas: [], horasOlvido: 16 };
+  const AJUSTES_DEF = { empresa: '', cif: '', centro: '', ubicacion: true, listas: [], horasOlvido: 16, idListRegistro: '', idCardRegistro: '' };
   async function ajustes(t) {
     try { return Object.assign({}, AJUSTES_DEF, await t.get('board', 'shared', 'ajustes', {})); }
     catch (e) { return Object.assign({}, AJUSTES_DEF); }
@@ -330,7 +355,7 @@
     fFecha, fHora, fFechaHora, dia, diaAms, fDia, fDur, hDec, aInputLocal, pad,
     esc, limpiaLinea, aB64, deB64,
     autorizado, api, comentar, comentariosTablero, comentariosTarjeta,
-    RE_P, textoFichaje, eventos, tramos, miEstado, guardarCache,
+    RE_P, textoFichaje, eventos, tramos, jornadas, miEstado, guardarCache, tarjetaRegistro,
     ubicacion, ajustes, obras, opcionesObras, miembros,
     pintarAutorizar, errorEn, csv, descargar
   };
