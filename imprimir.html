@@ -78,7 +78,7 @@
   if (!enTrello && window.top !== window) {
     // Dentro del visor de la app del móvil: la app ya pone su barra con «Volver» e «Imprimir»
     document.querySelector('.barra').style.display = 'none';
-  } else if (!enTrello) {
+  } else if (!enTrello && (history.length > 1 || window.opener)) {
     // Fuera de Trello (p. ej. desde la app del móvil): botón para volver a la pantalla anterior
     const volver = document.createElement('button');
     volver.textContent = '← Volver';
