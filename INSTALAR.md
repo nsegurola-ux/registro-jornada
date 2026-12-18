@@ -23,7 +23,15 @@ Se instala en cualquier Trello: el vuestro o el de otra empresa.
 
 ---
 
-## Instalación (unos 15 minutos, una sola vez)
+## Instalación rápida en otro Trello (ya publicado)
+Los archivos ya están publicados en `https://nsegurola-ux.github.io/registro-jornada/`. En el otro Trello basta con hacer los **pasos 2 a 7**, usando:
+- URL del conector: `https://nsegurola-ux.github.io/registro-jornada/index.html?key=CLAVE_DE_ESE_TRELLO`
+- Origen permitido: `https://nsegurola-ux.github.io`
+
+Cada Trello necesita **su propio Power-Up y su propia clave**: no reutilices la clave de otro.
+Si la otra empresa prefiere no depender de vuestro GitHub, puede publicar su copia siguiendo el paso 1.
+
+## Instalación completa (unos 15 minutos, una sola vez)
 
 ### Paso 1 · Publicar los archivos en internet (HTTPS)
 Trello carga el Power-Up desde una dirección web. **Un mismo alojamiento sirve para todos los Trello** en los que lo instaléis.
