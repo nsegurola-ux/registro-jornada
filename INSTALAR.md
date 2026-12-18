@@ -89,6 +89,26 @@ En el tablero, abre **Power-Ups → Personalizados → Registro de jornada → A
 - Tiene que ser **miembro del tablero**.
 - La primera vez que pulse *Fichar*, le saldrá **Autorizar**. Solo se hace una vez por dispositivo y navegador.
 
+### Paso 8 (opcional) · Google Drive, para abrir los partes con fotos desde Trello
+La app de Trello del móvil no abre los archivos guardados en Trello desde un enlace. Con este paso, el PDF de cada parte (con sus fotos) se guarda también en Google Drive, en la carpeta «Partes de obra / *obra*». La lista «📋 Partes de obra» de la tarjeta abre ese PDF.
+
+1. Entra en https://console.cloud.google.com con la cuenta de Google donde queréis guardar los partes.
+2. Crea un proyecto: arriba, en el selector de proyectos, elige **Proyecto nuevo**, ponle el nombre «Partes de obra» y pulsa **Crear**. Déjalo seleccionado.
+3. En el buscador de arriba escribe **Google Drive API**, ábrela y pulsa **Habilitar**.
+4. Menú ☰ → **APIs y servicios → Pantalla de consentimiento de OAuth** (o **Google Auth Platform**) → **Comenzar**.
+   - Nombre de la aplicación: «Partes de obra». Correo de asistencia: el tuyo.
+   - Público: **Externo**. Correo de contacto: el tuyo. Acepta y pulsa **Crear**.
+5. En **Público**, pulsa **Publicar aplicación** y confirma. Si no lo haces, solo funciona con las cuentas que añadas como «usuarios de prueba».
+6. En **Clientes**, pulsa **Crear cliente** y elige el tipo **Aplicación web**.
+   - **Orígenes de JavaScript autorizados:** `https://nsegurola-ux.github.io`
+   - **URI de redireccionamiento autorizados:** `https://nsegurola-ux.github.io/registro-jornada/movil.html`
+   - Pulsa **Crear**.
+7. Copia el **ID de cliente**, que acaba en `.apps.googleusercontent.com`. En Trello, abre los Ajustes del Power-Up, pégalo en **Google Drive — ID de cliente** y pulsa **Guardar**.
+
+Después, en el móvil, «Nuevo parte» muestra **☁️ Conectar con Google Drive**: se elige la cuenta y se pulsa **Permitir**. La conexión dura una hora; cuando caduca, la app la pide otra vez con un toque. En el ordenador, la primera vez que se guarda un parte se abre una ventanita de Google para dar el permiso.
+
+Los PDF quedan en el Drive de la cuenta con la que se conecta cada persona. Cualquiera que tenga el enlace de un parte puede verlo.
+
 ---
 
 ## Uso diario
