@@ -105,7 +105,7 @@
     document.head.appendChild(l);
   }
   // Actualización automática: si hay versión nueva publicada, se descarga y la app se recarga sola
-  const VERSION = '2026-12-18e';
+  const VERSION = '2026-12-18f';
   fetch('version.txt?' + Date.now(), { cache: 'no-store' }).then(r => r.ok ? r.text() : '').then(v => {
     v = (v || '').trim();
     if (!v || v === VERSION || sessionStorage.getItem('rj_act') === v) return;
@@ -616,10 +616,11 @@
 
   // Muestra el parte DENTRO de la app, encima de todo, con una barra fija para volver.
   // (En el iPhone, si la app navega a otra página no hay botón «atrás».)
-  function verEnApp(u) {
+  function verEnApp(u, urlPdf) {
     const v = document.createElement('div');
     v.id = 'visor';
-    v.innerHTML = '<div class="barraV"><button id="vVolver">← Volver</button><button id="vImp">🖨 Imprimir</button></div>';
+    v.innerHTML = '<div class="barraV"><button id="vVolver">← Volver</button>' +
+      (urlPdf ? '<button id="vPdf">📄 PDF con fotos</button>' : '<button id="vImp">🖨 Imprimir</button>') + '</div>';
     const fr = document.createElement('iframe');
     fr.src = u.replace('imprimir.html?', 'imprimir.html?v=' + Date.now() + '&');
     v.appendChild(fr);
@@ -630,6 +631,7 @@
     history.pushState({ visor: 1 }, '');
     window.addEventListener('popstate', cerrar);
     $('vVolver').onclick = () => history.back();
+    if (urlPdf) { $('vPdf').onclick = () => abrirImpresion(urlPdf); return; }
     $('vImp').onclick = () => { try { fr.contentWindow.focus(); fr.contentWindow.print(); } catch (e) { window.print(); } };
   }
 
@@ -695,7 +697,7 @@
         div.querySelector('.bV').onclick = () => {
           const d = Object.assign({}, p, { empresa: aj.empresa, cif: aj.cif });
           delete d._autor; delete d._cuando;
-          verEnApp(PU.url('imprimir.html') + '#p=' + PU.aB64(d));
+          verEnApp(PU.url('imprimir.html') + '#p=' + PU.aB64(d), p.pdfId && p.idCard && p.fotos ? PU.urlPdf(p) : null);
         };
         if (p.idCard) div.querySelector('.bT').onclick = () => abrirImpresion('https://trello.com/c/' + p.idCard);
         cont.appendChild(div);
