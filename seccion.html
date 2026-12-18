@@ -5,7 +5,13 @@
   <link rel="stylesheet" href="https://p.trellocdn.com/power-up.min.css">
   <link rel="stylesheet" href="css/estilo.css">
   <script src="https://p.trellocdn.com/power-up.min.js"></script>
-  <style>body { padding: 0 2px 6px; }</style>
+  <style>
+    body { padding: 0 2px 6px; }
+    table { margin: 2px 0 6px; }
+    td { padding: 4px 6px; }
+    td.acc { white-space: nowrap; text-align: right; }
+    td.acc button { margin: 0; padding: 4px 10px; }
+  </style>
 </head>
 <body>
 <div id="app"><p class="suave">Cargando…</p></div>
@@ -16,7 +22,8 @@
   const t = PU.iframe();
   const app = document.getElementById('app');
   const ajusta = () => t.sizeTo(document.body).catch(() => {});
-  let cargando = false;
+  const MAX = 5;
+  let cargando = false, todos = false;
 
   async function cargar() {
     if (cargando) return;
@@ -24,20 +31,33 @@
     try {
       if (!(await PU.autorizado(t))) return PU.pintarAutorizar(t, app, cargar, 'Autoriza el Power-Up para ver aquí los partes de esta obra.');
       const card = await t.card('id');
-      const acc = await PU.comentariosTarjeta(t, card.id);
-      const partes = [];
-      for (const a of acc) {
-        const m = PU.RE_P.exec((a.data && a.data.text) || '');
-        if (m) { try { partes.push(PU.deB64(m[1])); } catch (e) { /* ignorar */ } }
+      const [acc, aj] = await Promise.all([PU.comentariosTarjeta(t, card.id), PU.ajustes(t)]);
+      const partes = PU.leerPartes(acc);
+      // Si hay varios partes del mismo día, vale el más reciente (los demás quedan como «sustituido»)
+      const visto = new Set();
+      for (const p of partes) { p._sustituido = visto.has(p.fecha); visto.add(p.fecha); }
+      let h = '';
+      if (!partes.length) h += '<p class="suave" style="margin:2px 0">Aún no hay partes de obra en esta tarjeta.</p>';
+      else {
+        const lista = todos ? partes : partes.slice(0, MAX);
+        h += '<table><tbody>' + lista.map((p, i) =>
+          '<tr' + (p._sustituido ? ' style="opacity:.5"' : '') + '><td><b>' + PU.fDia(p.fecha) + '</b>' + (p._sustituido ? ' <span class="etq">sustituido</span>' : '') +
+          '<br><span class="suave">' + PU.esc(p.resp || p._autor || '') + '</span></td>' +
+          '<td>' + PU.esc((p.trabajos || '').slice(0, 90)) + ((p.trabajos || '').length > 90 ? '…' : '') +
+          (p.fotos ? ' <span class="suave">· 📷 ' + p.fotos + '</span>' : '') + '</td>' +
+          '<td class="acc"><button data-i="' + i + '">🖨 Ver / imprimir</button></td></tr>').join('') + '</tbody></table>';
+        if (partes.length > MAX) h += '<a href="#" id="mas">' + (todos ? 'Ver solo los últimos ' + MAX : 'Ver los ' + partes.length + ' partes') + '</a><br>';
+        app._partes = lista;
       }
-      partes.sort((x, y) => y.fecha.localeCompare(x.fecha));
-      const ult = partes[0];
-      let h = '<p class="suave" style="margin:2px 0">' + (ult
-        ? partes.length + ' parte' + (partes.length > 1 ? 's' : '') + '. Último: <b>' + PU.fDia(ult.fecha) + '</b>' + (ult.resp ? ' (' + PU.esc(ult.resp) + ')' : '') +
-          (ult.trabajos ? ' — ' + PU.esc(ult.trabajos.slice(0, 90)) + (ult.trabajos.length > 90 ? '…' : '') : '')
-        : 'Aún no hay partes de obra en esta tarjeta.') + '</p>';
-      h += '<button id="bP">📋 Nuevo parte de obra</button>';
+      h += '<button id="bP" class="mod-primary">📋 Nuevo parte de obra</button>';
       app.innerHTML = h;
+      app.querySelectorAll('button[data-i]').forEach(b => b.onclick = () => {
+        const p = app._partes[Number(b.dataset.i)];
+        const d = Object.assign({}, p, { empresa: aj.empresa, cif: aj.cif });
+        delete d._autor; delete d._cuando; delete d._sustituido;
+        t.modal({ title: 'Parte de obra ' + PU.fDia(d.fecha) + ' — ' + d.obra, url: PU.url('imprimir.html'), args: { datos: 'p=' + PU.aB64(d) }, fullscreen: true });
+      });
+      if (document.getElementById('mas')) document.getElementById('mas').onclick = ev => { ev.preventDefault(); todos = !todos; cargando = false; cargar(); };
       document.getElementById('bP').onclick = () => t.modal({ title: 'Parte de obra', url: PU.url('parte.html'), fullscreen: false, height: 720 });
       ajusta();
     } catch (e) { app.innerHTML = ''; PU.errorEn(app, e, t, cargar); }
