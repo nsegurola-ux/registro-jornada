@@ -73,17 +73,18 @@
   function registro(r) {
     document.title = 'Registro de jornada ' + PU.fDia(r.desde) + ' a ' + PU.fDia(r.hasta);
     let html = '';
+    const hO = (ms, ref) => ms ? PU.fHora(ms) + (PU.dia(ms) !== ref ? ' (' + PU.fFecha(ms) + ')' : '') : '—';
     for (const tr of r.trab) {
       let total = 0;
-      const filas = tr.f.map(x => {
-        if (x[3]) total += x[3];
-        return '<tr><td>' + PU.fFecha(x[0]) + '</td><td>' + (x[1] ? PU.fHora(x[1]) : '—') + '</td><td>' + (x[2] ? PU.fHora(x[2]) + (PU.dia(x[2]) !== PU.dia(x[0]) ? ' (' + PU.fFecha(x[2]) + ')' : '') : '—') +
-          '</td><td class="n">' + (x[3] != null ? PU.fDur(x[3]) : '—') + '</td><td>' + e(x[4]) + (x[5] ? '<div class="av">' + e(x[5]) + '</div>' : '') + '</td></tr>';
+      const filas = tr.d.map(x => {
+        total += x[2] || 0;
+        return '<tr><td>' + PU.fDia(x[0]) + '</td><td>' + x[1].map(p => hO(p[0], x[0])).join('<br>') + '</td><td>' + x[1].map(p => hO(p[1], x[0])).join('<br>') +
+          '</td><td class="n">' + PU.fDur(x[2]) + '</td><td>' + (x[3] ? '<div class="av">' + e(x[3]) + '</div>' : '') + '</td></tr>';
       }).join('');
       html += '<div class="hoja">' +
         cabecera('Registro diario de jornada', 'Periodo: <b>' + PU.fDia(r.desde) + ' – ' + PU.fDia(r.hasta) + '</b>') +
         '<p><b>Trabajador/a:</b> ' + e(tr.n) + '</p>' +
-        '<table><thead><tr><th>Fecha</th><th>Hora de inicio</th><th>Hora de fin</th><th>Duración</th><th>Obra / observaciones</th></tr></thead><tbody>' + filas +
+        '<table><thead><tr><th>Fecha</th><th>Hora de inicio</th><th>Hora de fin</th><th>Total del día</th><th>Observaciones</th></tr></thead><tbody>' + filas +
         '<tr><th colspan="3" style="text-align:right">Total del periodo</th><th class="n">' + PU.fDur(total) + '</th><th></th></tr></tbody></table>' +
         '<div class="firmas"><div>Firma de la empresa</div><div>Firma del trabajador/a</div></div>' +
         '<p class="pie">Registro de jornada conforme al art. 34.9 del Estatuto de los Trabajadores. Horas tomadas del registro electrónico en Trello ' +
@@ -94,8 +95,8 @@
     const b = document.createElement('button');
     b.textContent = '⬇ Descargar CSV';
     b.onclick = () => {
-      const f = [['Trabajador', 'Fecha', 'Hora entrada', 'Hora salida', 'Horas (decimal)', 'Obra', 'Avisos']];
-      for (const tr of r.trab) for (const x of tr.f) f.push([tr.n, PU.fFecha(x[0]), x[1] ? PU.fFechaHora(x[1]) : '', x[2] ? PU.fFechaHora(x[2]) : '', x[3] != null ? PU.hDec(x[3]) : '', x[4], x[5]]);
+      const f = [['Trabajador', 'Fecha', 'Hora entrada', 'Hora salida', 'Total del día (decimal)', 'Avisos']];
+      for (const tr of r.trab) for (const x of tr.d) x[1].forEach((p, i) => f.push([tr.n, PU.fDia(x[0]), p[0] ? PU.fFechaHora(p[0]) : '', p[1] ? PU.fFechaHora(p[1]) : '', i === 0 ? PU.hDec(x[2]) : '', i === 0 ? x[3] : '']));
       PU.descargar('registro_jornada_' + r.desde + '_' + r.hasta + '.csv', PU.csv(f));
     };
     document.getElementById('extra').appendChild(b);
