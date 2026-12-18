@@ -1,24 +1,25 @@
 # Power-Up «Registro de jornada» para Trello
 
-Sirve para fichar la entrada y la salida y para hacer el **parte de obra** desde las tarjetas de obra de Trello.
+Sirve para fichar la **jornada laboral** (entrada y salida de cada trabajador) y, por separado, hacer el **parte de obra** en cada tarjeta de obra de Trello.
 Se instala en cualquier Trello: el vuestro o el de otra empresa.
 
 ## Qué hace
 
 | Dónde | Qué aparece |
 |---|---|
-| Tarjeta de obra | Botón **Fichar entrada / salida** y botón **Parte de obra** |
-| Tarjeta (frente) | Casco verde con el número de personas trabajando ahí ahora |
-| Tarjeta (dentro) | Sección «Jornada y partes de obra» con los fichajes de hoy y el último parte |
-| Barra del tablero | **Fichar** (eliges la obra) y **Registro de jornada** (informe de todos) |
+| Barra del tablero | **⏱ Fichar** (entrada/salida de la jornada, sin obra) y **Registro de jornada** (informe de todos) |
+| Tarjeta de obra | Botón **Parte de obra** y sección «Partes de obra» con el último parte |
+| Tarjeta «⏱ Registro de jornada» | La crea sola el Power-Up la primera vez que alguien ficha: ahí se guardan los fichajes |
 
-- **Fichaje**: entrada, salida y cambio de obra (cierra una y abre otra). Si se olvida un fichaje, se pone la hora real con un motivo obligatorio y queda marcado como «hora declarada».
-- **Parte de obra**: carga solo el personal y las horas de los fichajes de ese día en esa obra. Se rellenan los trabajos, materiales, medios, incidencias y observaciones. Se guarda en la tarjeta y se puede **imprimir o guardar como PDF** con casillas de firma.
-- **Registro de jornada**: filtros por fechas, trabajador y obra. Muestra los totales y avisa de olvidos (entrada sin salida y tramos demasiado largos). Exporta a **CSV (Excel)** y saca una **hoja por trabajador para firmar**. Desde aquí el encargado puede añadir fichajes olvidados.
+- **Fichar**: entrada y salida de la jornada. Se puede fichar varias veces al día, por ejemplo para la pausa de comida. Si alguien olvida fichar, pone la hora real con un motivo obligatorio y queda marcado como «hora declarada».
+- **Parte de obra**: se hace en la tarjeta de cada obra. Muestra como botones a quienes han fichado ese día, para añadirlos con un clic, y el encargado pone las horas que cada uno ha estado en esa obra. También se pueden añadir otras personas, como las subcontratas. Se rellenan los trabajos, materiales, medios, incidencias y observaciones, se guarda en la tarjeta y se puede **imprimir o guardar como PDF** con casillas de firma.
+- **Registro de jornada**: filtros por fechas y trabajador. Muestra cada día las entradas, las salidas y el total, y avisa de olvidos. Exporta a **CSV (Excel)** y saca una **hoja por trabajador para firmar**. Desde aquí el encargado puede añadir fichajes olvidados.
 
 ### Dónde se guardan los datos
-Cada fichaje y cada parte es un **comentario en la tarjeta de la obra** escrito por la propia persona. La fecha y el autor los pone el servidor de Trello, así que no se pueden falsear desde el móvil. No hace falta ninguna base de datos ni servidor propio.
-Los fichajes originales nunca se modifican. Las correcciones se añaden como fichajes nuevos y quedan marcadas.
+- Cada fichaje es un **comentario en la tarjeta «⏱ Registro de jornada»**, escrito por la propia persona. La fecha y el autor los pone el servidor de Trello, así que no se pueden falsear desde el móvil.
+- Cada parte es un comentario en la **tarjeta de su obra**.
+- No hace falta ninguna base de datos ni servidor propio. Los fichajes originales nunca se modifican: las correcciones se añaden como fichajes nuevos y quedan marcadas.
+- **No archivéis ni borréis la tarjeta «⏱ Registro de jornada».** Se puede mover a otra lista.
 
 ---
 
@@ -57,22 +58,22 @@ Lo tiene que hacer un **administrador del Espacio de trabajo** de ese Trello.
    y guarda.
 
 ### Paso 4 · Capacidades
-En la pestaña **Capacidades** activa:
-- Board buttons
-- Card buttons
-- Card badges
-- Card detail badges
-- Card back section
-- Show settings
-- Authorization status
-- Show authorization
+En la pestaña **Capacidades** (o «Funcionalidades») activa estas 6:
+- Board buttons (Botones del tablero)
+- Card buttons (Botones de tarjeta)
+- Card back section (Sección del reverso de la tarjeta)
+- Show settings (Mostrar configuración)
+- Authorization status (Estado de autorización)
+- Show authorization (Mostrar autorización)
+
+Si también tienes activadas Card badges y Card detail badges, no pasa nada: ya no se usan.
 
 ### Paso 5 · Activarlo en el tablero de obras
 En el tablero, abre **Power-Ups → Personalizados → Registro de jornada → Añadir**.
 
 ### Paso 6 · Ajustes (engranaje del Power-Up en el tablero)
 - Empresa, CIF y centro de trabajo, que salen en el registro impreso.
-- **Listas que son obras**: por ejemplo «4 Obra». Así, al fichar desde la barra del tablero, solo salen esas tarjetas.
+- **Lista donde se crea la tarjeta «⏱ Registro de jornada»** la primera vez. Después se puede mover.
 - Pedir ubicación: sí o no.
 - Horas para avisar de un olvido de salida (por defecto, 16).
 
@@ -83,11 +84,10 @@ En el tablero, abre **Power-Ups → Personalizados → Registro de jornada → A
 ---
 
 ## Uso diario
-1. Al llegar: abre la tarjeta de la obra → **Fichar entrada**. También puede hacerlo desde la barra del tablero: **Fichar** → elige la obra.
-2. Si cambia de obra: abre la otra tarjeta → **Cambiar a esta obra**.
-3. Al irse: **Fichar salida**, desde cualquier tarjeta o desde el tablero.
-4. Al final del día, el encargado abre **Parte de obra** en la tarjeta. El personal y las horas ya vienen cargados: completa los trabajos, guarda e imprime si hace falta.
-5. A final de mes: **Registro de jornada** → fechas del mes → **Informe para firmar / PDF** y **CSV**. Guárdalos.
+1. Al empezar la jornada: en la barra del tablero, **⏱ Fichar → Fichar ENTRADA**.
+2. Al terminar, o al salir a comer: **⏱ Fichar → Fichar SALIDA**. Al volver, otra entrada.
+3. En cada obra, el encargado abre la tarjeta → **Parte de obra**. Pulsa los nombres de quienes han estado, pone sus horas en esa obra, completa los trabajos, guarda e imprime si hace falta.
+4. A final de mes: **Registro de jornada** → fechas del mes → **Informe para firmar / PDF** y **CSV**. Guárdalos.
 
 ## A tener en cuenta
 - **Móvil**: la app de Trello para móvil no muestra todos los botones de los Power-Ups personalizados. Si en vuestros móviles no aparece «Fichar», abrid **trello.com en el navegador del móvil** y añadidlo a la pantalla de inicio. Probadlo antes de ponerlo en marcha.
