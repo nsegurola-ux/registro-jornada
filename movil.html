@@ -7,7 +7,6 @@
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-title" content="Jornada">
-  <link rel="manifest" href="manifest.json">
   <link rel="icon" href="img/app.svg">
   <title>Jornada y partes de obra</title>
   <style>
@@ -73,6 +72,23 @@
   const guardado = JSON.parse(localStorage.getItem('rj_enlace') || '{}');
   const KEY = PU.KEY || guardado.key || '', TABLERO = (qs.get('tablero') || guardado.tablero || '').trim();
   const CLAVE_TOKEN = 'rj_token_' + KEY.slice(0, 8);
+
+  // El icono de la pantalla de inicio debe abrir la dirección COMPLETA (con key y tablero):
+  // 1) si faltan en la dirección pero se recuerdan, se vuelven a poner;
+  // 2) la «app» se declara con esa dirección completa como inicio.
+  if (KEY && TABLERO) {
+    const completa = location.origin + location.pathname + '?key=' + encodeURIComponent(KEY) + '&tablero=' + encodeURIComponent(TABLERO);
+    if (!qs.get('key') || !qs.get('tablero')) history.replaceState(null, '', completa + location.hash);
+    const base = location.origin + location.pathname.replace(/[^/]*$/, '');
+    const man = {
+      name: 'Jornada y partes de obra', short_name: 'Jornada', start_url: completa, scope: base, display: 'standalone',
+      background_color: '#f1f2f4', theme_color: '#172b4d', icons: [{ src: base + 'img/app.svg', sizes: 'any', type: 'image/svg+xml' }]
+    };
+    const l = document.createElement('link');
+    l.rel = 'manifest';
+    l.href = 'data:application/manifest+json,' + encodeURIComponent(JSON.stringify(man));
+    document.head.appendChild(l);
+  }
   let token, yo, tablero, aj, nombres = {}, idCard, estado, tramosHoy = [], vista = localStorage.getItem('rj_vista') || 'fichar';
   let relojTimer, obrasCache = null, fotos = [];
 
@@ -114,11 +130,23 @@
     app.innerHTML = '<div class="caja">' + (motivo ? aviso('alerta', motivo) : '') +
       '<p>Para fichar y hacer partes desde el móvil, conecta esta página con tu cuenta de Trello. Solo se hace una vez.</p>' +
       '<p class="suave">Trello te avisará de que la aplicación no sigue sus directrices de privacidad: es normal en aplicaciones propias. Pulsa <b>Permitir</b>.</p>' +
-      '<button class="entrada" id="bAut">Conectar con Trello</button></div>';
+      '<button class="entrada" id="bAut">Conectar con Trello</button>' +
+      '<details><summary>¿No vuelve solo a esta pantalla? Conectar con un código</summary>' +
+      '<p class="suave">1. Pulsa el botón: Trello se abre aparte. Pulsa <b>Permitir</b> y te mostrará un código largo.<br>2. Cópialo, vuelve aquí y pégalo abajo.</p>' +
+      '<button class="sec" id="bCod">Abrir Trello para obtener el código</button>' +
+      '<input type="text" id="cod" placeholder="Pega aquí el código" autocomplete="off">' +
+      '<button class="sec" id="bUsar">Conectar con este código</button></details></div>';
+    const urlAut = extra => 'https://trello.com/1/authorize?expiration=never&scope=read,write&response_type=token' +
+      '&name=' + encodeURIComponent('Registro de jornada') + '&key=' + KEY + extra;
     $('bAut').onclick = () => {
       const ret = location.origin + location.pathname + location.search;
-      location.href = 'https://trello.com/1/authorize?expiration=never&scope=read,write&response_type=token&callback_method=fragment' +
-        '&name=' + encodeURIComponent('Registro de jornada') + '&key=' + KEY + '&return_url=' + encodeURIComponent(ret);
+      location.href = urlAut('&callback_method=fragment&return_url=' + encodeURIComponent(ret));
+    };
+    $('bCod').onclick = () => window.open(urlAut(''), '_blank');
+    $('bUsar').onclick = () => {
+      const c = $('cod').value.trim();
+      if (!/^[0-9a-zA-Z]{32,}$/.test(c)) return alert('El código no parece correcto. Cópialo entero.');
+      localStorage.setItem(CLAVE_TOKEN, c); token = c; iniciar();
     };
   }
 
@@ -426,7 +454,7 @@
       app.innerHTML = '<div class="caja">' + aviso('ok', '✔ Parte del ' + PU.fDia(d.fecha) + ' guardado en «' + nombreObra + '»' + (fotos.length ? ' con ' + fotos.length + ' foto(s)' : '') + '.') +
         '<button class="sec" id="bImp">🖨 Ver / imprimir / PDF</button>' +
         '<button class="entrada" id="bNuevo">Hacer otro parte</button></div>' + pie();
-      $('bImp').onclick = () => window.open(imp, '_blank');
+      $('bImp').onclick = () => { const w = window.open(imp, '_blank'); if (!w) location.href = imp; };
       $('bNuevo').onclick = iniciarParte;
       activarPie();
       if (navigator.vibrate) navigator.vibrate(120);
