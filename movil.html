@@ -105,7 +105,7 @@
     document.head.appendChild(l);
   }
   // Actualización automática: si hay versión nueva publicada, se descarga y la app se recarga sola
-  const VERSION = '2026-12-18h';
+  const VERSION = '2026-12-18i';
   fetch('version.txt?' + Date.now(), { cache: 'no-store' }).then(r => r.ok ? r.text() : '').then(v => {
     v = (v || '').trim();
     if (!v || v === VERSION || sessionStorage.getItem('rj_act') === v) return;
@@ -115,7 +115,7 @@
   }).catch(() => {});
 
   let token, yo, tablero, aj, nombres = {}, idCard, estado, tramosHoy = [], vista = localStorage.getItem('rj_vista') || 'fichar';
-  let relojTimer, obrasCache = null, fotos = [];
+  let relojTimer, obrasCache = null, fotos = [], enlaces = {};
 
   // Guarda el token que devuelve Trello tras autorizar (#token=...)
   const m = /token=([0-9a-zA-Z]+)/.exec(location.hash);
@@ -324,7 +324,8 @@
   // ======================= PARTE DE OBRA =======================
   async function obras() {
     if (obrasCache) return obrasCache;
-    const lists = await api('GET', 'boards/' + tablero.id + '/lists', { cards: 'open', card_fields: 'name', fields: 'name' });
+    const lists = await api('GET', 'boards/' + tablero.id + '/lists', { cards: 'open', card_fields: 'name,shortUrl', fields: 'name' });
+    for (const l of lists) for (const c of (l.cards || [])) if (c.shortUrl) enlaces[c.id] = c.shortUrl;
     const filtro = aj.listas && aj.listas.length ? new Set(aj.listas) : null;
     obrasCache = lists.filter(l => !filtro || filtro.has(l.id))
       .map(l => ({ lista: l.name, cards: (l.cards || []).filter(c => c.name.indexOf('⏱ Registro de jornada') !== 0) }))
@@ -502,6 +503,7 @@
   }
 
   // ======================= VER PARTES =======================
+  const enlaceObra = id => enlaces[id] || 'https://trello.com/c/' + id;
   function abrirImpresion(u) { const w = window.open(u, '_blank'); if (!w) location.href = u; }
 
   // Muestra el parte DENTRO de la app, encima de todo, con una barra fija para volver.
@@ -567,6 +569,10 @@
       for (const a of acc) a.memberCreator = { fullName: nombres[a.idMemberCreator] || '' };
       const partes = PU.leerPartes(acc);
       if (!partes.length) { cont.innerHTML = '<span class="suave">No hay partes ' + (idObra ? 'en esta obra.' : 'en los últimos 60 días.') + '</span>'; return; }
+      // Enlace corto de cada obra (trello.com/c/xxxx): es el que abre la app de Trello directamente en la tarjeta
+      const faltan = [...new Set(partes.map(p => p.idCard).filter(id => id && !enlaces[id]))];
+      await Promise.all(faltan.map(id => api('GET', 'cards/' + id, { fields: 'shortUrl' }).then(c => { enlaces[id] = c.shortUrl; }).catch(() => {})));
+      if (!$('obraVer') || $('obraVer').value !== idObra) return;
       const vistos = new Set();
       cont.innerHTML = '<b>' + partes.length + ' parte' + (partes.length > 1 ? 's' : '') + '</b>';
       for (const p of partes) {
@@ -586,9 +592,9 @@
         div.querySelector('.bV').onclick = () => {
           const d = Object.assign({}, p, { empresa: aj.empresa, cif: aj.cif });
           delete d._autor; delete d._cuando;
-          verEnApp(PU.url('imprimir.html') + '#p=' + PU.aB64(d), p.idCard && p.fotos ? 'https://trello.com/c/' + p.idCard : null);
+          verEnApp(PU.url('imprimir.html') + '#p=' + PU.aB64(d), p.idCard && p.fotos ? enlaceObra(p.idCard) : null);
         };
-        if (p.idCard) div.querySelector('.bT').onclick = () => abrirImpresion('https://trello.com/c/' + p.idCard);
+        if (p.idCard) div.querySelector('.bT').onclick = () => abrirImpresion(enlaceObra(p.idCard));
         cont.appendChild(div);
       }
     } catch (e) {
