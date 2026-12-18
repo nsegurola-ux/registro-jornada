@@ -53,12 +53,12 @@
       '<label>Observaciones / pendiente para mañana</label><textarea id="observaciones" rows="2"></textarea>' +
       '<div id="msg"></div>' +
       '<button class="mod-primary" id="bGuardar">Guardar parte en la tarjeta</button>' +
-      '<a class="button" id="bVer" target="_blank" rel="noopener" href="#">Vista para imprimir / PDF</a>' +
+      '<button id="bVer">🖨 Vista para imprimir / PDF</button>' +
       '<h3>Partes anteriores de esta obra</h3><div id="hist"></div>';
     $('fecha').onchange = () => cargarFichados($('fecha').value);
     $('bFila').onclick = () => fila({});
     $('bGuardar').onclick = guardar;
-    $('bVer').onclick = () => { $('bVer').href = PU.url('imprimir.html') + '#p=' + PU.aB64(datos()); };
+    $('bVer').onclick = () => verImpresion(datos());
     pintarHistorial();
   }
 
@@ -158,12 +158,18 @@
     $('hist').innerHTML = '<table><thead><tr><th>Fecha</th><th>Responsable</th><th>Trabajos</th><th></th></tr></thead><tbody>' +
       partes.map((p, i) => {
         const sustituido = visto.has(p.fecha); visto.add(p.fecha);
-        const emp = Object.assign({}, p, { empresa: aj.empresa, cif: aj.cif });
         return '<tr' + (sustituido ? ' style="opacity:.5"' : '') + '><td>' + PU.fDia(p.fecha) + (sustituido ? '<br><span class="etq">sustituido</span>' : '') + '</td><td>' + PU.esc(p.resp) + '</td><td>' +
-          PU.esc((p.trabajos || '').slice(0, 120)) + '</td><td style="white-space:nowrap"><a target="_blank" rel="noopener" href="' +
-          PU.url('imprimir.html') + '#p=' + PU.aB64(emp) + '">Imprimir</a> · <a href="#" data-i="' + i + '">Copiar al formulario</a></td></tr>';
+          PU.esc((p.trabajos || '').slice(0, 120)) + '</td><td style="white-space:nowrap"><a href="#" data-ver="' + i + '">🖨 Ver / imprimir</a> · <a href="#" data-i="' + i + '">Copiar al formulario</a></td></tr>';
       }).join('') + '</tbody></table>';
     $('hist').querySelectorAll('a[data-i]').forEach(a => a.onclick = ev => { ev.preventDefault(); cargarEnFormulario(partes[Number(a.dataset.i)]); });
+    $('hist').querySelectorAll('a[data-ver]').forEach(a => a.onclick = ev => { ev.preventDefault(); verImpresion(partes[Number(a.dataset.ver)]); });
+  }
+
+  // Abre la vista para imprimir dentro de Trello (las pestañas nuevas desde Trello pueden no abrirse)
+  function verImpresion(p) {
+    const d = Object.assign({}, p, { empresa: aj.empresa, cif: aj.cif });
+    delete d._autor; delete d._cuando;
+    t.modal({ title: 'Parte de obra ' + PU.fDia(d.fecha) + ' — ' + d.obra, url: PU.url('imprimir.html'), args: { datos: 'p=' + PU.aB64(d) }, fullscreen: true });
   }
 
   function cargarEnFormulario(p) {
