@@ -1,0 +1,198 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <link rel="stylesheet" href="https://p.trello.services/power-up.min.css">
+  <link rel="stylesheet" href="css/estilo.css">
+  <script src="https://p.trello.services/power-up.min.js"></script>
+</head>
+<body>
+<div id="app"><p class="suave">Cargando…</p></div>
+<script src="js/comun.js"></script>
+<script>
+(function () {
+  'use strict';
+  const t = PU.iframe();
+  const app = document.getElementById('app');
+  const $ = id => document.getElementById(id);
+  let card, yo, aj, nombres, acciones, evs, partes;
+
+  async function iniciar() {
+    app.innerHTML = '<p class="suave">Cargando…</p>';
+    try {
+      card = await t.card('id', 'name');
+      yo = await t.member('id', 'fullName');
+      aj = await PU.ajustes(t);
+      nombres = await PU.miembros(t);
+      if (!(await PU.autorizado(t))) return PU.pintarAutorizar(t, app, iniciar);
+      acciones = await PU.comentariosTarjeta(t, card.id);
+      evs = PU.eventos(acciones);
+      partes = leerPartes(acciones);
+      pintar();
+      cargarPersonal(PU.dia(Date.now()));
+    } catch (e) { app.innerHTML = ''; PU.errorEn(app, e, t, iniciar); }
+  }
+
+  function leerPartes(acc) {
+    const out = [];
+    for (const a of acc) {
+      const m = PU.RE_P.exec((a.data && a.data.text) || '');
+      if (!m) continue;
+      try { const p = PU.deB64(m[1]); p._autor = a.memberCreator ? a.memberCreator.fullName : ''; p._cuando = Date.parse(a.date); out.push(p); } catch (e) { /* parte ilegible */ }
+    }
+    return out.sort((x, y) => y.fecha.localeCompare(x.fecha) || y._cuando - x._cuando);
+  }
+
+  function pintar() {
+    app.innerHTML =
+      '<h2>📋 Parte de obra — ' + PU.esc(card.name) + '</h2>' +
+      '<div class="fila">' +
+        '<div><label>Fecha</label><input type="date" id="fecha" value="' + PU.dia(Date.now()) + '"></div>' +
+        '<div><label>Responsable / encargado</label><input type="text" id="resp" value="' + PU.esc(yo.fullName) + '"></div>' +
+        '<div><label>Tiempo</label><select id="clima"><option></option><option>Despejado</option><option>Nublado</option><option>Lluvia</option><option>Viento</option><option>Calor extremo</option><option>Helada / nieve</option></select></div>' +
+      '</div>' +
+      '<h3>Personal en obra</h3>' +
+      '<p class="suave" id="infoPersonal"></p>' +
+      '<table><thead><tr><th>Nombre</th><th>Empresa</th><th>Entrada</th><th>Salida</th><th class="num">Horas</th><th></th></tr></thead><tbody id="personal"></tbody></table>' +
+      '<button id="bFila">+ Añadir persona (subcontrata, etc.)</button> <button id="bRecargar">↻ Volver a cargar desde fichajes</button>' +
+      '<label>Trabajos realizados</label><textarea id="trabajos" rows="4"></textarea>' +
+      '<label>Materiales empleados</label><textarea id="materiales" rows="3"></textarea>' +
+      '<label>Maquinaria y medios auxiliares</label><textarea id="medios" rows="2"></textarea>' +
+      '<label>Incidencias / seguridad</label><textarea id="incidencias" rows="2"></textarea>' +
+      '<label>Observaciones / pendiente para mañana</label><textarea id="observaciones" rows="2"></textarea>' +
+      '<div id="msg"></div>' +
+      '<button class="mod-primary" id="bGuardar">Guardar parte en la tarjeta</button>' +
+      '<a class="button" id="bVer" target="_blank" rel="noopener" href="#">Vista para imprimir / PDF</a>' +
+      '<h3>Partes anteriores de esta obra</h3><div id="hist"></div>';
+    $('fecha').onchange = () => cargarPersonal($('fecha').value);
+    $('bRecargar').onclick = () => cargarPersonal($('fecha').value);
+    $('bFila').onclick = () => fila({});
+    $('bGuardar').onclick = guardar;
+    $('bVer').onclick = () => { $('bVer').href = PU.url('imprimir.html') + '#p=' + PU.aB64(datos()); };
+    pintarHistorial();
+  }
+
+  function fila(p) {
+    const tr = document.createElement('tr');
+    tr.innerHTML =
+      '<td><input class="celda" data-k="n" type="text" value="' + PU.esc(p.n || '') + '"></td>' +
+      '<td><input class="celda" data-k="emp" type="text" value="' + PU.esc(p.emp || aj.empresa || '') + '"></td>' +
+      '<td><input class="celda" data-k="e" type="time" value="' + (p.e || '') + '"></td>' +
+      '<td><input class="celda" data-k="s" type="time" value="' + (p.s || '') + '"></td>' +
+      '<td class="num"><input class="celda" data-k="h" type="text" style="width:60px;text-align:right" value="' + (p.h != null ? String(p.h).replace('.', ',') : '') + '"></td>' +
+      '<td><button title="Quitar" style="margin:0">✕</button></td>';
+    tr.querySelector('button').onclick = () => tr.remove();
+    const recalc = () => {
+      const e = tr.querySelector('[data-k=e]').value, s = tr.querySelector('[data-k=s]').value;
+      if (e && s) {
+        let m = (Number(s.slice(0, 2)) * 60 + Number(s.slice(3))) - (Number(e.slice(0, 2)) * 60 + Number(e.slice(3)));
+        if (m < 0) m += 1440;
+        tr.querySelector('[data-k=h]').value = (Math.round(m / 60 * 100) / 100).toFixed(2).replace('.', ',');
+      }
+    };
+    tr.querySelector('[data-k=e]').onchange = recalc;
+    tr.querySelector('[data-k=s]').onchange = recalc;
+    $('personal').appendChild(tr);
+  }
+
+  function cargarPersonal(diaSel) {
+    $('personal').innerHTML = '';
+    const tr = PU.tramos(evs, aj.horasOlvido).filter(x => PU.dia(x.entrada || x.salida) === diaSel);
+    for (const x of tr) {
+      fila({
+        n: nombres[x.idMiembro] || x.ev[0].autor || 'Desconocido',
+        e: x.entrada ? PU.fHora(x.entrada) : '', s: x.salida ? PU.fHora(x.salida) : '',
+        h: x.entrada && x.salida ? PU.hDec(x.ms) : ''
+      });
+    }
+    $('infoPersonal').textContent = tr.length
+      ? 'Cargado de los fichajes de esta obra del ' + PU.fDia(diaSel) + '. Puedes corregirlo; los fichajes no cambian.'
+      : 'No hay fichajes en esta obra el ' + PU.fDia(diaSel) + '. Añade el personal a mano.';
+    const previo = partes.find(p => p.fecha === diaSel);
+    if (previo) msg('alerta', 'Ya hay un parte del ' + PU.fDia(diaSel) + ' (de ' + previo._autor + '). Si guardas otro, el nuevo sustituye al anterior.');
+    else $('msg').innerHTML = '';
+  }
+
+  function datos() {
+    const personal = [];
+    $('personal').querySelectorAll('tr').forEach(tr => {
+      const g = k => tr.querySelector('[data-k=' + k + ']').value.trim();
+      if (!g('n')) return;
+      const h = parseFloat(g('h').replace(',', '.'));
+      personal.push({ n: g('n'), emp: g('emp'), e: g('e'), s: g('s'), h: isNaN(h) ? null : h });
+    });
+    return {
+      v: 1, fecha: $('fecha').value, obra: card.name, idCard: card.id,
+      resp: $('resp').value.trim(), clima: $('clima').value, personal,
+      trabajos: $('trabajos').value.trim(), materiales: $('materiales').value.trim(), medios: $('medios').value.trim(),
+      incidencias: $('incidencias').value.trim(), observaciones: $('observaciones').value.trim(),
+      empresa: aj.empresa, cif: aj.cif
+    };
+  }
+
+  function textoComentario(d) {
+    const tot = d.personal.reduce((s, p) => s + (p.h || 0), 0);
+    const l = ['📋 **PARTE DE OBRA — ' + PU.fDia(d.fecha) + '**'];
+    if (d.resp) l.push('**Responsable:** ' + d.resp);
+    if (d.clima) l.push('**Tiempo:** ' + d.clima);
+    if (d.personal.length) l.push('**Personal (' + d.personal.length + ', ' + tot.toFixed(2).replace('.', ',') + ' h):** ' +
+      d.personal.map(p => p.n + (p.e ? ' ' + p.e + '–' + (p.s || '?') : '') + (p.h != null ? ' (' + String(p.h).replace('.', ',') + ' h)' : '')).join('; '));
+    const sec = [['Trabajos realizados', d.trabajos], ['Materiales', d.materiales], ['Maquinaria y medios', d.medios], ['Incidencias', d.incidencias], ['Observaciones', d.observaciones]];
+    for (const s of sec) if (s[1]) l.push('**' + s[0] + ':** ' + s[1]);
+    const copia = Object.assign({}, d); delete copia.empresa; delete copia.cif;
+    l.push('`parte:v1:' + PU.aB64(copia) + '`');
+    return l.join('\n');
+  }
+
+  function msg(clase, texto) { $('msg').innerHTML = '<div class="aviso ' + clase + '">' + PU.esc(texto) + '</div>'; }
+
+  async function guardar() {
+    const d = datos();
+    if (!d.fecha) return msg('error', 'Pon la fecha del parte.');
+    if (!d.trabajos) return msg('error', 'Describe los trabajos realizados.');
+    const txt = textoComentario(d);
+    if (txt.length > 16000) return msg('error', 'El parte es demasiado largo para un comentario de Trello. Acorta los textos.');
+    $('bGuardar').disabled = true;
+    msg('info', 'Guardando…');
+    try {
+      await PU.comentar(t, card.id, txt);
+      acciones = await PU.comentariosTarjeta(t, card.id);
+      partes = leerPartes(acciones);
+      pintarHistorial();
+      msg('ok', 'Parte del ' + PU.fDia(d.fecha) + ' guardado en la tarjeta.');
+      t.alert({ message: '✔ Parte de obra guardado', display: 'success' });
+    } catch (e) {
+      if (e.sinAuth) return PU.pintarAutorizar(t, app, iniciar, e.message);
+      msg('error', 'No se pudo guardar: ' + e.message);
+    } finally { if ($('bGuardar')) $('bGuardar').disabled = false; }
+  }
+
+  function pintarHistorial() {
+    if (!partes.length) { $('hist').innerHTML = '<p class="suave">Todavía no hay partes.</p>'; return; }
+    const visto = new Set();
+    $('hist').innerHTML = '<table><thead><tr><th>Fecha</th><th>Responsable</th><th>Trabajos</th><th></th></tr></thead><tbody>' +
+      partes.map((p, i) => {
+        const sustituido = visto.has(p.fecha); visto.add(p.fecha);
+        const emp = Object.assign({}, p, { empresa: aj.empresa, cif: aj.cif });
+        return '<tr' + (sustituido ? ' style="opacity:.5"' : '') + '><td>' + PU.fDia(p.fecha) + (sustituido ? '<br><span class="etq">sustituido</span>' : '') + '</td><td>' + PU.esc(p.resp) + '</td><td>' +
+          PU.esc((p.trabajos || '').slice(0, 120)) + '</td><td style="white-space:nowrap"><a target="_blank" rel="noopener" href="' +
+          PU.url('imprimir.html') + '#p=' + PU.aB64(emp) + '">Imprimir</a> · <a href="#" data-i="' + i + '">Copiar al formulario</a></td></tr>';
+      }).join('') + '</tbody></table>';
+    $('hist').querySelectorAll('a[data-i]').forEach(a => a.onclick = ev => { ev.preventDefault(); cargarEnFormulario(partes[Number(a.dataset.i)]); });
+  }
+
+  function cargarEnFormulario(p) {
+    $('fecha').value = p.fecha; $('resp').value = p.resp || ''; $('clima').value = p.clima || '';
+    for (const k of ['trabajos', 'materiales', 'medios', 'incidencias', 'observaciones']) $(k).value = p[k] || '';
+    $('personal').innerHTML = '';
+    for (const x of p.personal || []) fila(x);
+    msg('info', 'Cargado el parte del ' + PU.fDia(p.fecha) + '. Al guardar se creará una versión nueva que sustituye a la anterior.');
+    window.scrollTo(0, 0);
+  }
+
+  let iniciado = false;
+  t.render(() => { if (!iniciado) { iniciado = true; iniciar(); } });
+})();
+</script>
+</body>
+</html>
