@@ -282,6 +282,11 @@
     return l.join('\n');
   }
 
+  // Enlace de descarga del PDF del parte (adjunto en la tarjeta; Trello pide haber iniciado sesión)
+  function urlPdf(p) {
+    return 'https://trello.com/1/cards/' + p.idCard + '/attachments/' + p.pdfId + '/download/' + encodeURIComponent(p.pdfNombre || 'parte.pdf');
+  }
+
   function leerPartes(acc) {
     const out = [];
     for (const a of acc || []) {
@@ -381,7 +386,7 @@
     fFecha, fHora, fFechaHora, dia, diaAms, fDia, fDur, hDec, aInputLocal, pad,
     esc, limpiaLinea, aB64, deB64,
     autorizado, api, comentar, comentariosTablero, comentariosTarjeta,
-    RE_P, textoParte, leerPartes, textoFichaje, eventos, tramos, jornadas, miEstado, guardarCache, tarjetaRegistro,
+    RE_P, textoParte, leerPartes, urlPdf, textoFichaje, eventos, tramos, jornadas, miEstado, guardarCache, tarjetaRegistro,
     ubicacion, ajustes, obras, opcionesObras, miembros,
     pintarAutorizar, errorEn, csv, descargar
   };
