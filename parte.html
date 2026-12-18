@@ -51,6 +51,8 @@
       '<label>Maquinaria y medios auxiliares</label><textarea id="medios" rows="2"></textarea>' +
       '<label>Incidencias / seguridad</label><textarea id="incidencias" rows="2"></textarea>' +
       '<label>Observaciones / pendiente para mañana</label><textarea id="observaciones" rows="2"></textarea>' +
+      '<label>Fotos (irán dentro del PDF del parte)</label><input type="file" id="fFotos" accept="image/*" multiple>' +
+      '<div id="vistaFotos" style="display:flex;flex-wrap:wrap;gap:6px;margin:6px 0"></div>' +
       '<div id="msg"></div>' +
       '<button class="mod-primary" id="bGuardar">Guardar parte en la tarjeta</button>' +
       '<button id="bVer">🖨 Vista para imprimir / PDF</button>' +
@@ -59,6 +61,14 @@
     $('bFila').onclick = () => fila({});
     $('bGuardar').onclick = guardar;
     $('bVer').onclick = () => verImpresion(datos());
+    $('fFotos').onchange = () => {
+      $('vistaFotos').innerHTML = '';
+      for (const f of $('fFotos').files) {
+        const img = document.createElement('img'); img.src = URL.createObjectURL(f);
+        img.style.cssText = 'width:64px;height:64px;object-fit:cover;border-radius:4px';
+        $('vistaFotos').appendChild(img);
+      }
+    };
     pintarHistorial();
   }
 
@@ -121,11 +131,11 @@
       personal.push({ n: g('n'), emp: g('emp'), e: g('e'), s: g('s'), h: isNaN(h) ? null : h });
     });
     return {
-      v: 1, fecha: $('fecha').value, obra: card.name, idCard: card.id,
+      v: 1, fecha: $('fecha').value, obra: card.name, idCard: card.id, empresa: aj.empresa || '', cif: aj.cif || '',
       resp: $('resp').value.trim(), clima: $('clima').value, personal,
       trabajos: $('trabajos').value.trim(), materiales: $('materiales').value.trim(), medios: $('medios').value.trim(),
       incidencias: $('incidencias').value.trim(), observaciones: $('observaciones').value.trim(),
-      empresa: aj.empresa, cif: aj.cif
+      fotos: $('fFotos') ? $('fFotos').files.length : 0
     };
   }
 
@@ -135,16 +145,43 @@
     const d = datos();
     if (!d.fecha) return msg('error', 'Pon la fecha del parte.');
     if (!d.trabajos) return msg('error', 'Describe los trabajos realizados.');
-    const txt = PU.textoParte(d);
-    if (txt.length > 16000) return msg('error', 'El parte es demasiado largo para un comentario de Trello. Acorta los textos.');
+    if (PU.textoParte(d).length > 15000) return msg('error', 'El parte es demasiado largo para un comentario de Trello. Acorta los textos.');
     $('bGuardar').disabled = true;
     msg('info', 'Guardando…');
     try {
+      // Fotos: se adjuntan a la tarjeta y se meten en el PDF
+      const archivos = Array.from($('fFotos').files), ids = [], imgs = [], fDia = PU.fDia(d.fecha).replace(/\//g, '-');
+      for (let i = 0; i < archivos.length; i++) {
+        msg('info', 'Subiendo foto ' + (i + 1) + ' de ' + archivos.length + '…');
+        const c = await PU.comprimir(archivos[i]);
+        const nombre = 'Parte ' + fDia + ' - foto ' + (i + 1) + '.jpg';
+        const fd = new FormData(); fd.append('file', c.blob, nombre); fd.append('name', nombre);
+        const at = await PU.api(t, 'POST', 'cards/' + card.id + '/attachments', null, fd);
+        if (at && at.id) ids.push(at.id);
+        if (c.w) imgs.push({ dataUrl: await PU.aDataUrl(c.blob), w: c.w, h: c.h });
+      }
+      if (ids.length) d.fotosIds = ids;
+      // PDF del parte adjunto a la tarjeta: es lo que se envía al cliente
+      let avisoPdf = '';
+      try {
+        msg('info', 'Creando el PDF del parte…');
+        const blob = await PU.pdfParte(d, imgs, yo.fullName);
+        const usados = (await PU.api(t, 'GET', 'cards/' + card.id + '/attachments', { fields: 'name' })).map(x => x.name);
+        const nombrePdf = PU.nombreLibre('Parte de obra ' + fDia, '.pdf', usados);
+        const fd = new FormData(); fd.append('file', blob, nombrePdf); fd.append('name', nombrePdf); fd.append('mimeType', 'application/pdf');
+        const at = await PU.api(t, 'POST', 'cards/' + card.id + '/attachments', null, fd);
+        if (at && at.id) { d.pdfId = at.id; d.pdfNombre = nombrePdf; }
+      } catch (e) {
+        if (e.sinAuth) throw e;
+        avisoPdf = ' (no se pudo crear el PDF: ' + e.message + ')';
+      }
+      const txt = PU.textoParte(d);
       await PU.comentar(t, card.id, txt);
+      $('fFotos').value = ''; $('vistaFotos').innerHTML = '';
       acciones = await PU.comentariosTarjeta(t, card.id);
       partes = leerPartes(acciones);
       pintarHistorial();
-      msg('ok', 'Parte del ' + PU.fDia(d.fecha) + ' guardado en la tarjeta.');
+      msg(avisoPdf ? 'alerta' : 'ok', 'Parte del ' + PU.fDia(d.fecha) + ' guardado en la tarjeta' + (d.pdfNombre ? '. PDF adjunto: «' + d.pdfNombre + '»' : '') + avisoPdf + '.');
       t.alert({ message: '✔ Parte de obra guardado', display: 'success' });
     } catch (e) {
       if (e.sinAuth) return PU.pintarAutorizar(t, app, iniciar, e.message);
