@@ -1,0 +1,20 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <link rel="stylesheet" href="https://p.trello.services/power-up.min.css">
+  <link rel="stylesheet" href="css/estilo.css">
+  <script src="https://p.trello.services/power-up.min.js"></script>
+</head>
+<body>
+<div id="app"></div>
+<script src="js/comun.js"></script>
+<script>
+(function () {
+  'use strict';
+  const t = PU.iframe();
+  PU.pintarAutorizar(t, document.getElementById('app'), () => t.closePopup());
+})();
+</script>
+</body>
+</html>
