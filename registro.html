@@ -45,7 +45,7 @@
       '<div id="msg"></div><div id="resumen"></div>' +
       '<div id="acciones" class="oculto">' +
         '<button id="bCsv">⬇ Descargar CSV (Excel)</button>' +
-        '<a class="button" id="bImp" target="_blank" rel="noopener" href="#">🖨 Informe para firmar / PDF</a>' +
+        '<button id="bImp">🖨 Informe para firmar / PDF</button>' +
       '</div>' +
       '<div id="tabla"></div>' +
       '<details id="corr"><summary>Añadir un fichaje olvidado o una corrección (encargado)</summary>' +
@@ -60,7 +60,10 @@
       '</details>';
     $('bVer').onclick = consultar;
     $('bCsv').onclick = () => ultimo && PU.descargar('registro_jornada_' + ultimo.desde + '_' + ultimo.hasta + '.csv', PU.csv(filasCsv(ultimo)));
-    $('bImp').onclick = () => { if (ultimo) $('bImp').href = PU.url('imprimir.html') + '#r=' + PU.aB64(paraImprimir(ultimo)); };
+    $('bImp').onclick = () => {
+      if (ultimo) t.modal({ title: 'Registro de jornada ' + PU.fDia(ultimo.desde) + ' – ' + PU.fDia(ultimo.hasta), url: PU.url('imprimir.html'),
+        args: { datos: 'r=' + PU.aB64(paraImprimir(ultimo)) }, fullscreen: true });
+    };
     $('bCorr').onclick = corregir;
   }
 
