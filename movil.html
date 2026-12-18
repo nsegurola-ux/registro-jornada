@@ -54,6 +54,10 @@
     .fotos { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
     .fotos img { width: 72px; height: 72px; object-fit: cover; border-radius: 6px; }
     .fila2 { display: flex; gap: 8px; } .fila2 > div { flex: 1; }
+    #visor { position: fixed; inset: 0; z-index: 50; background: #e8e8e8; display: flex; flex-direction: column; }
+    #visor .barraV { background: #172b4d; display: flex; gap: 8px; padding: 8px 10px; padding-top: max(8px, env(safe-area-inset-top)); }
+    #visor .barraV button { width: auto; flex: 1; margin: 0; padding: 12px; font-size: 16px; background: #fff; color: #172b4d; }
+    #visor iframe { flex: 1; width: 100%; border: 0; background: #e8e8e8; }
     .pt { border-top: 1px solid #eee; padding: 10px 0 4px; }
     .pt:first-of-type { border-top: 0; }
     .pt .cab { font-weight: 700; }
@@ -100,6 +104,16 @@
     l.href = 'data:application/manifest+json,' + encodeURIComponent(JSON.stringify(man));
     document.head.appendChild(l);
   }
+  // Actualización automática: si hay versión nueva publicada, se descarga y la app se recarga sola
+  const VERSION = '2026-12-18e';
+  fetch('version.txt?' + Date.now(), { cache: 'no-store' }).then(r => r.ok ? r.text() : '').then(v => {
+    v = (v || '').trim();
+    if (!v || v === VERSION || sessionStorage.getItem('rj_act') === v) return;
+    sessionStorage.setItem('rj_act', v);
+    return Promise.all([location.pathname + location.search, 'js/comun.js', 'imprimir.html'].map(p => fetch(p, { cache: 'reload' })))
+      .then(() => location.reload());
+  }).catch(() => {});
+
   let token, yo, tablero, aj, nombres = {}, idCard, estado, tramosHoy = [], vista = localStorage.getItem('rj_vista') || 'fichar';
   let relojTimer, obrasCache = null, fotos = [];
 
@@ -585,7 +599,7 @@
         '<button class="sec" id="bVerP">📂 Ver los partes de esta obra</button>' +
         '<button class="entrada" id="bNuevo">Hacer otro parte</button></div>' + pie();
       if (pdfBlob) $('bPdf').onclick = () => verPdf(pdfBlob, 'Parte de obra ' + fDia + '.pdf');
-      $('bImp').onclick = () => abrirImpresion(imp);
+      $('bImp').onclick = () => verEnApp(imp);
       $('bVerP').onclick = () => { localStorage.setItem('rj_obraVer', idObra); mostrar('partes'); };
       $('bNuevo').onclick = iniciarParte;
       activarPie();
@@ -599,6 +613,25 @@
 
   // ======================= VER PARTES =======================
   function abrirImpresion(u) { const w = window.open(u, '_blank'); if (!w) location.href = u; }
+
+  // Muestra el parte DENTRO de la app, encima de todo, con una barra fija para volver.
+  // (En el iPhone, si la app navega a otra página no hay botón «atrás».)
+  function verEnApp(u) {
+    const v = document.createElement('div');
+    v.id = 'visor';
+    v.innerHTML = '<div class="barraV"><button id="vVolver">← Volver</button><button id="vImp">🖨 Imprimir</button></div>';
+    const fr = document.createElement('iframe');
+    fr.src = u.replace('imprimir.html?', 'imprimir.html?v=' + Date.now() + '&');
+    v.appendChild(fr);
+    document.body.appendChild(v);
+    document.body.style.overflow = 'hidden';
+    const cerrar = () => { v.remove(); document.body.style.overflow = ''; window.removeEventListener('popstate', cerrar); };
+    // El gesto o botón «atrás» del móvil también cierra el visor
+    history.pushState({ visor: 1 }, '');
+    window.addEventListener('popstate', cerrar);
+    $('vVolver').onclick = () => history.back();
+    $('vImp').onclick = () => { try { fr.contentWindow.focus(); fr.contentWindow.print(); } catch (e) { window.print(); } };
+  }
 
   // El PDF se abre con el menú «Compartir» del móvil (ver, guardar en Archivos, imprimir, enviar…);
   // así la app no se queda atrapada en el PDF sin poder volver.
@@ -662,7 +695,7 @@
         div.querySelector('.bV').onclick = () => {
           const d = Object.assign({}, p, { empresa: aj.empresa, cif: aj.cif });
           delete d._autor; delete d._cuando;
-          abrirImpresion(PU.url('imprimir.html') + '#p=' + PU.aB64(d));
+          verEnApp(PU.url('imprimir.html') + '#p=' + PU.aB64(d));
         };
         if (p.idCard) div.querySelector('.bT').onclick = () => abrirImpresion('https://trello.com/c/' + p.idCard);
         cont.appendChild(div);
