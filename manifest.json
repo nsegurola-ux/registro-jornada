@@ -1,6 +1,6 @@
 {
-  "name": "Fichar jornada",
-  "short_name": "Fichar",
+  "name": "Jornada y partes de obra",
+  "short_name": "Jornada",
   "start_url": "movil.html",
   "scope": "./",
   "display": "standalone",
