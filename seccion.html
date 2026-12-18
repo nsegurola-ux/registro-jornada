@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <link rel="stylesheet" href="https://p.trello.services/power-up.min.css">
+  <link rel="stylesheet" href="css/estilo.css">
+  <script src="https://p.trello.services/power-up.min.js"></script>
+  <style>body { padding: 0 2px 6px; }</style>
+</head>
+<body>
+<div id="app"><p class="suave">Cargando…</p></div>
+<script src="js/comun.js"></script>
+<script>
+(function () {
+  'use strict';
+  const t = PU.iframe();
+  const app = document.getElementById('app');
+  const ajusta = () => t.sizeTo(document.body).catch(() => {});
+
+  async function cargar() {
+    try {
+      if (!(await PU.autorizado(t))) return PU.pintarAutorizar(t, app, cargar, 'Autoriza el Power-Up para ver aquí los fichajes y partes de esta obra.');
+      const card = await t.card('id');
+      const [acc, nombres, aj] = await Promise.all([PU.comentariosTarjeta(t, card.id), PU.miembros(t), PU.ajustes(t)]);
+      const hoy = PU.dia(Date.now());
+      const tr = PU.tramos(PU.eventos(acc), aj.horasOlvido).filter(x => PU.dia(x.entrada || x.salida) === hoy);
+      let ultParte = null;
+      for (const a of acc) {
+        const m = PU.RE_P.exec((a.data && a.data.text) || '');
+        if (m) { try { const p = PU.deB64(m[1]); if (!ultParte || p.fecha > ultParte.fecha) ultParte = p; } catch (e) { /* ignorar */ } }
+      }
+      let h = '<b>Hoy en esta obra</b>';
+      if (!tr.length) h += '<p class="suave">Nadie ha fichado hoy aquí.</p>';
+      else h += '<table><tbody>' + tr.map(x =>
+        '<tr><td>' + PU.esc(nombres[x.idMiembro] || 'Usuario') + '</td><td>' + (x.entrada ? PU.fHora(x.entrada) : '—') + ' – ' +
+        (x.salida ? PU.fHora(x.salida) : (x.avisos.includes('En curso') ? '<span class="etq verde">dentro</span>' : '—')) +
+        '</td><td class="num">' + (x.entrada && x.salida ? PU.fDur(x.ms) : '') + '</td></tr>').join('') + '</tbody></table>';
+      h += '<p class="suave">' + (ultParte ? 'Último parte de obra: ' + PU.fDia(ultParte.fecha) + (ultParte.resp ? ' (' + PU.esc(ultParte.resp) + ')' : '') : 'Aún no hay partes de obra.') + '</p>';
+      h += '<button id="bF">⏱ Fichar</button><button id="bP">📋 Parte de obra</button>';
+      app.innerHTML = h;
+      document.getElementById('bF').onclick = ev => t.popup({ title: 'Fichaje', url: PU.url('fichar.html'), height: 360, mouseEvent: ev });
+      document.getElementById('bP').onclick = () => t.modal({ title: 'Parte de obra', url: PU.url('parte.html'), fullscreen: false, height: 720 });
+      ajusta();
+    } catch (e) { app.innerHTML = ''; PU.errorEn(app, e, t, cargar); }
+  }
+
+  t.render(cargar);
+})();
+</script>
+</body>
+</html>
