@@ -266,6 +266,32 @@
     } catch (e) { /* caché no crítica */ }
   }
 
+  // ---------- Partes de obra (mismo formato desde el ordenador y el móvil) ----------
+  function textoParte(d) {
+    const tot = d.personal.reduce((s, p) => s + (p.h || 0), 0);
+    const l = ['📋 **PARTE DE OBRA — ' + fDia(d.fecha) + '**'];
+    if (d.resp) l.push('**Responsable:** ' + d.resp);
+    if (d.clima) l.push('**Tiempo:** ' + d.clima);
+    if (d.personal.length) l.push('**Personal (' + d.personal.length + ', ' + tot.toFixed(2).replace('.', ',') + ' h):** ' +
+      d.personal.map(p => p.n + (p.e ? ' ' + p.e + '–' + (p.s || '?') : '') + (p.h != null ? ' (' + String(p.h).replace('.', ',') + ' h)' : '')).join('; '));
+    const sec = [['Trabajos realizados', d.trabajos], ['Materiales', d.materiales], ['Maquinaria y medios', d.medios], ['Incidencias', d.incidencias], ['Observaciones', d.observaciones]];
+    for (const s of sec) if (s[1]) l.push('**' + s[0] + ':** ' + s[1]);
+    if (d.fotos) l.push('**Fotos:** ' + d.fotos + ' (adjuntas en la tarjeta)');
+    const copia = Object.assign({}, d); delete copia.empresa; delete copia.cif;
+    l.push('`parte:v1:' + aB64(copia) + '`');
+    return l.join('\n');
+  }
+
+  function leerPartes(acc) {
+    const out = [];
+    for (const a of acc || []) {
+      const m = RE_P.exec((a.data && a.data.text) || '');
+      if (!m) continue;
+      try { const p = deB64(m[1]); p._autor = a.memberCreator ? a.memberCreator.fullName : ''; p._cuando = Date.parse(a.date); out.push(p); } catch (e) { /* parte ilegible */ }
+    }
+    return out.sort((x, y) => y.fecha.localeCompare(x.fecha) || y._cuando - x._cuando);
+  }
+
   // ---------- Ubicación (opcional) ----------
   function ubicacion() {
     return new Promise(ok => {
@@ -355,7 +381,7 @@
     fFecha, fHora, fFechaHora, dia, diaAms, fDia, fDur, hDec, aInputLocal, pad,
     esc, limpiaLinea, aB64, deB64,
     autorizado, api, comentar, comentariosTablero, comentariosTarjeta,
-    RE_P, textoFichaje, eventos, tramos, jornadas, miEstado, guardarCache, tarjetaRegistro,
+    RE_P, textoParte, leerPartes, textoFichaje, eventos, tramos, jornadas, miEstado, guardarCache, tarjetaRegistro,
     ubicacion, ajustes, obras, opcionesObras, miembros,
     pintarAutorizar, errorEn, csv, descargar
   };
