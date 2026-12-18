@@ -274,9 +274,65 @@
   function tituloParte(d) {
     return ('Parte ' + fDia(d.fecha) + (d.resp ? ' · ' + d.resp : '') + (d.fotos ? ' · 📷 ' + d.fotos : '')).replace(/[\[\]]/g, '');
   }
-  // Comentario del parte: una sola línea con enlace, sin códigos a la vista
+  // Comentario del parte: una sola línea con enlace, sin códigos a la vista.
+  // Si el PDF está en Google Drive, el nombre abre el PDF con fotos y «hoja» abre la hoja (que guarda los datos).
   function textoParte(d) {
+    if (d.driveUrl) return '📋 [' + tituloParte(d) + '](' + d.driveUrl + ') · [hoja](' + enlaceParte(d) + ')';
     return '📋 [' + tituloParte(d) + '](' + enlaceParte(d) + ')';
+  }
+  // Texto del elemento de la lista «📋 Partes de obra»: abre el PDF de Drive si lo hay
+  function textoLista(d) { return '[' + tituloParte(d) + '](' + (d.driveUrl || enlaceParte(d)) + ')'; }
+
+  // ---------- Google Drive: copia del PDF con un enlace que se abre sin sesión de Trello ----------
+  const DRIVE_SCOPE = 'https://www.googleapis.com/auth/drive.file';
+  async function gapi(token, metodo, url, cuerpo, tipo) {
+    const opc = { method: metodo, headers: { Authorization: 'Bearer ' + token } };
+    if (cuerpo) { opc.body = cuerpo; if (tipo) opc.headers['Content-Type'] = tipo; }
+    const r = await fetch(url, opc);
+    if (r.status === 401) { const e = new Error('La conexión con Google Drive ha caducado.'); e.sinGoogle = true; throw e; }
+    if (!r.ok) throw new Error('Google Drive respondió ' + r.status + ': ' + (await r.text()).slice(0, 200));
+    return r.json();
+  }
+  async function carpetaDrive(token, nombre, padre) {
+    const q = "mimeType='application/vnd.google-apps.folder' and trashed=false and name='" + nombre.replace(/\\/g, '\\\\').replace(/'/g, "\\'") + "' and '" + (padre || 'root') + "' in parents";
+    const r = await gapi(token, 'GET', 'https://www.googleapis.com/drive/v3/files?fields=files(id)&q=' + encodeURIComponent(q));
+    if (r.files && r.files.length) return r.files[0].id;
+    const meta = { name: nombre, mimeType: 'application/vnd.google-apps.folder' };
+    if (padre) meta.parents = [padre];
+    return (await gapi(token, 'POST', 'https://www.googleapis.com/drive/v3/files?fields=id', JSON.stringify(meta), 'application/json')).id;
+  }
+  // Sube el PDF a «Partes de obra / <obra>» y lo deja visible para quien tenga el enlace. Devuelve el enlace.
+  async function subirDrive(token, blob, nombre, obra) {
+    const raiz = await carpetaDrive(token, 'Partes de obra');
+    const sub = await carpetaDrive(token, String(obra || 'Sin obra').replace(/[\/\\]/g, '-').slice(0, 120), raiz);
+    const fd = new FormData();
+    fd.append('metadata', new Blob([JSON.stringify({ name: nombre, parents: [sub], mimeType: 'application/pdf' })], { type: 'application/json' }));
+    fd.append('file', blob, nombre);
+    const f = await gapi(token, 'POST', 'https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id', fd);
+    await gapi(token, 'POST', 'https://www.googleapis.com/drive/v3/files/' + f.id + '/permissions', JSON.stringify({ role: 'reader', type: 'anyone' }), 'application/json');
+    return 'https://drive.google.com/file/d/' + f.id + '/view';
+  }
+  // Ordenador (dentro de Trello): permiso de Google con su ventanita. Hay que llamarlo al pulsar un botón.
+  let gTok = null, gExp = 0;
+  function tokenGoogleVentana(clientId) {
+    if (gTok && gExp - Date.now() > 120000) return Promise.resolve(gTok);
+    return new Promise((ok, mal) => {
+      const g = w.google && w.google.accounts && w.google.accounts.oauth2;
+      if (!g) return mal(new Error('no se pudo cargar el acceso a Google'));
+      g.initTokenClient({
+        client_id: clientId, scope: DRIVE_SCOPE,
+        callback: r => {
+          if (r.error) return mal(new Error(r.error_description || r.error));
+          gTok = r.access_token; gExp = Date.now() + (Number(r.expires_in) || 3600) * 1000; ok(gTok);
+        },
+        error_callback: e => mal(new Error((e && (e.message || e.type)) || 'se cerró la ventana de Google'))
+      }).requestAccessToken();
+    });
+  }
+  // Rehace el comentario y el elemento de la lista de un parte ya guardado (p. ej. al subirlo después a Drive)
+  async function rehacerParte(llamar, idCard, idAccion, idItem, d) {
+    if (idAccion) await llamar('PUT', 'actions/' + idAccion, null, { text: textoParte(d) });
+    if (idItem) await llamar('PUT', 'cards/' + idCard + '/checkItem/' + idItem, null, { name: textoLista(d) });
   }
 
   // Apunta el parte en la lista «📋 Partes de obra» de la tarjeta (una lista de comprobación de Trello,
@@ -286,8 +342,9 @@
     const listas = await llamar('GET', 'cards/' + idCard + '/checklists', { fields: 'name' });
     let l = listas.find(x => x.name === LISTA_PARTES);
     if (!l) l = await llamar('POST', 'checklists', null, { idCard, name: LISTA_PARTES, pos: 'top' });
-    // Abre la hoja del parte. (Un enlace al PDF de Trello no sirve: la app de Trello lo convierte en volver a abrir la tarjeta.)
-    await llamar('POST', 'checklists/' + l.id + '/checkItems', null, { name: '[' + tituloParte(d) + '](' + enlaceParte(d) + ')', pos: 'top' });
+    // Abre el PDF de Drive o, si no lo hay, la hoja del parte.
+    // (Un enlace al PDF guardado en Trello no sirve: la app de Trello lo convierte en volver a abrir la tarjeta.)
+    return llamar('POST', 'checklists/' + l.id + '/checkItems', null, { name: textoLista(d), pos: 'top' });
   }
 
   // Reduce la foto a 1600 px en JPEG. Devuelve { blob, w, h } (w/h = 0 si no se pudo leer)
@@ -438,7 +495,7 @@
   }
 
   // ---------- Ajustes, obras y miembros ----------
-  const AJUSTES_DEF = { empresa: '', cif: '', centro: '', ubicacion: true, listas: [], horasOlvido: 16, idListRegistro: '', idCardRegistro: '' };
+  const AJUSTES_DEF = { empresa: '', cif: '', centro: '', ubicacion: true, listas: [], horasOlvido: 16, idListRegistro: '', idCardRegistro: '', googleClientId: '' };
   async function ajustes(t) {
     try { return Object.assign({}, AJUSTES_DEF, await t.get('board', 'shared', 'ajustes', {})); }
     catch (e) { return Object.assign({}, AJUSTES_DEF); }
@@ -512,7 +569,7 @@
     fFecha, fHora, fFechaHora, dia, diaAms, fDia, fDur, hDec, aInputLocal, pad,
     esc, limpiaLinea, aB64, deB64,
     autorizado, api, comentar, comentariosTablero, comentariosTarjeta,
-    RE_P, textoParte, tituloParte, enlaceParte, apuntarParte, leerPartes, urlPdf, comprimir, aDataUrl, pdfParte, nombreLibre, textoFichaje, eventos, tramos, jornadas, miEstado, guardarCache, tarjetaRegistro,
+    RE_P, textoParte, textoLista, tituloParte, enlaceParte, apuntarParte, rehacerParte, DRIVE_SCOPE, subirDrive, tokenGoogleVentana, leerPartes, urlPdf, comprimir, aDataUrl, pdfParte, nombreLibre, textoFichaje, eventos, tramos, jornadas, miEstado, guardarCache, tarjetaRegistro,
     ubicacion, ajustes, obras, opcionesObras, miembros,
     pintarAutorizar, errorEn, csv, descargar
   };
