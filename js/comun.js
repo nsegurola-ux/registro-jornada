@@ -268,19 +268,25 @@
   }
 
   // ---------- Partes de obra (mismo formato desde el ordenador y el móvil) ----------
+  // Enlace que abre la hoja del parte (los datos van dentro del enlace)
+  function enlaceParte(d) { return new URL('imprimir.html', BASE).href + '#p=' + aB64(d); }
+  // Nombre corto del parte, como aparece en la lista de la tarjeta
+  function tituloParte(d) {
+    return ('Parte ' + fDia(d.fecha) + (d.resp ? ' · ' + d.resp : '') + (d.fotos ? ' · 📷 ' + d.fotos : '')).replace(/[\[\]]/g, '');
+  }
+  // Comentario del parte: una sola línea con enlace, sin códigos a la vista
   function textoParte(d) {
-    const tot = d.personal.reduce((s, p) => s + (p.h || 0), 0);
-    const l = ['📋 **PARTE DE OBRA — ' + fDia(d.fecha) + '**'];
-    if (d.resp) l.push('**Responsable:** ' + d.resp);
-    if (d.clima) l.push('**Tiempo:** ' + d.clima);
-    if (d.personal.length) l.push('**Personal (' + d.personal.length + ', ' + tot.toFixed(2).replace('.', ',') + ' h):** ' +
-      d.personal.map(p => p.n + (p.e ? ' ' + p.e + '–' + (p.s || '?') : '') + (p.h != null ? ' (' + String(p.h).replace('.', ',') + ' h)' : '')).join('; '));
-    const sec = [['Trabajos realizados', d.trabajos], ['Materiales', d.materiales], ['Maquinaria y medios', d.medios], ['Incidencias', d.incidencias], ['Observaciones', d.observaciones]];
-    for (const s of sec) if (s[1]) l.push('**' + s[0] + ':** ' + s[1]);
-    if (d.fotos) l.push('**Fotos:** ' + d.fotos + (d.pdfNombre ? ', dentro del PDF adjunto «' + d.pdfNombre + '»' : ' (adjuntas en la tarjeta)'));
-    // Los datos van dentro del enlace: en Trello solo se ve «Abrir el parte», que abre la hoja para ver o imprimir
-    l.push('', '[🖨 Abrir el parte (ver / imprimir)](' + new URL('imprimir.html', BASE).href + '#p=' + aB64(d) + ')');
-    return l.join('\n');
+    return '📋 [' + tituloParte(d) + '](' + enlaceParte(d) + ')';
+  }
+
+  // Apunta el parte en la lista «📋 Partes de obra» de la tarjeta (una lista de comprobación de Trello,
+  // que sí se ve en la app del móvil). llamar(metodo, ruta, params, cuerpo) hace la llamada a Trello.
+  const LISTA_PARTES = '📋 Partes de obra';
+  async function apuntarParte(llamar, idCard, d) {
+    const listas = await llamar('GET', 'cards/' + idCard + '/checklists', { fields: 'name' });
+    let l = listas.find(x => x.name === LISTA_PARTES);
+    if (!l) l = await llamar('POST', 'checklists', null, { idCard, name: LISTA_PARTES, pos: 'top' });
+    await llamar('POST', 'checklists/' + l.id + '/checkItems', null, { name: '[' + tituloParte(d) + '](' + enlaceParte(d) + ')', pos: 'top' });
   }
 
   // Reduce la foto a 1600 px en JPEG. Devuelve { blob, w, h } (w/h = 0 si no se pudo leer)
@@ -505,7 +511,7 @@
     fFecha, fHora, fFechaHora, dia, diaAms, fDia, fDur, hDec, aInputLocal, pad,
     esc, limpiaLinea, aB64, deB64,
     autorizado, api, comentar, comentariosTablero, comentariosTarjeta,
-    RE_P, textoParte, leerPartes, urlPdf, comprimir, aDataUrl, pdfParte, nombreLibre, textoFichaje, eventos, tramos, jornadas, miEstado, guardarCache, tarjetaRegistro,
+    RE_P, textoParte, tituloParte, enlaceParte, apuntarParte, leerPartes, urlPdf, comprimir, aDataUrl, pdfParte, nombreLibre, textoFichaje, eventos, tramos, jornadas, miEstado, guardarCache, tarjetaRegistro,
     ubicacion, ajustes, obras, opcionesObras, miembros,
     pintarAutorizar, errorEn, csv, descargar
   };
