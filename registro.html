@@ -1,0 +1,183 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <link rel="stylesheet" href="https://p.trello.services/power-up.min.css">
+  <link rel="stylesheet" href="css/estilo.css">
+  <script src="https://p.trello.services/power-up.min.js"></script>
+  <style>body { padding: 12px 18px; }</style>
+</head>
+<body>
+<div id="app"><p class="suave">Cargando…</p></div>
+<script src="js/comun.js"></script>
+<script>
+(function () {
+  'use strict';
+  const t = PU.iframe();
+  const app = document.getElementById('app');
+  const $ = id => document.getElementById(id);
+  let ctx, aj, nombres, grupos, ultimo = null, iniciado = false;
+
+  async function iniciar() {
+    iniciado = true;
+    app.innerHTML = '<p class="suave">Cargando…</p>';
+    try {
+      ctx = t.getContext();
+      aj = await PU.ajustes(t);
+      nombres = await PU.miembros(t);
+      if (!(await PU.autorizado(t))) return PU.pintarAutorizar(t, app, iniciar);
+      grupos = await PU.obras(t, Object.assign({}, aj, { listas: [] }));
+      pintar();
+      consultar();
+    } catch (e) { app.innerHTML = ''; PU.errorEn(app, e, t, iniciar); }
+  }
+
+  function pintar() {
+    const hoy = new Date();
+    const ini = PU.dia(new Date(hoy.getFullYear(), hoy.getMonth(), 1).getTime());
+    const optM = Object.keys(nombres).sort((a, b) => nombres[a].localeCompare(nombres[b]))
+      .map(id => '<option value="' + id + '">' + PU.esc(nombres[id]) + '</option>').join('');
+    app.innerHTML =
+      '<div class="fila">' +
+        '<div><label>Desde</label><input type="date" id="desde" value="' + ini + '"></div>' +
+        '<div><label>Hasta</label><input type="date" id="hasta" value="' + PU.dia(Date.now()) + '"></div>' +
+        '<div><label>Trabajador</label><select id="fm"><option value="">Todos</option>' + optM + '</select></div>' +
+        '<div><label>Obra</label><select id="fo"><option value="">Todas</option>' + PU.opcionesObras(grupos) + '</select></div>' +
+        '<div style="flex:0 0 auto"><button class="mod-primary" id="bVer">Consultar</button></div>' +
+      '</div>' +
+      '<div id="msg"></div><div id="resumen"></div>' +
+      '<div id="acciones" class="oculto">' +
+        '<button id="bCsv">⬇ Descargar CSV (Excel)</button>' +
+        '<a class="button" id="bImp" target="_blank" rel="noopener" href="#">🖨 Informe para firmar / PDF</a>' +
+      '</div>' +
+      '<div id="tabla"></div>' +
+      '<details id="corr"><summary>Añadir un fichaje olvidado o una corrección (encargado)</summary>' +
+        '<div class="fila">' +
+          '<div><label>Trabajador</label><select id="cm">' + optM + '</select></div>' +
+          '<div><label>Obra</label><select id="co">' + PU.opcionesObras(grupos) + '</select></div>' +
+          '<div><label>Tipo</label><select id="ct"><option value="E">Entrada</option><option value="S">Salida</option></select></div>' +
+          '<div><label>Fecha y hora real</label><input type="datetime-local" id="ch"></div>' +
+        '</div>' +
+        '<label>Motivo (obligatorio)</label><input type="text" id="cmot" maxlength="200" placeholder="Ej.: olvidó fichar la salida, confirmado con el encargado">' +
+        '<p class="suave">Se guarda como un comentario tuyo en la tarjeta de la obra, marcado como «registrado por otra persona». Los fichajes originales nunca se borran.</p>' +
+        '<button id="bCorr">Registrar corrección</button><div id="cmsg"></div>' +
+      '</details>';
+    $('bVer').onclick = consultar;
+    $('bCsv').onclick = () => ultimo && PU.descargar('registro_jornada_' + ultimo.desde + '_' + ultimo.hasta + '.csv', PU.csv(filasCsv(ultimo)));
+    $('bImp').onclick = () => { if (ultimo) $('bImp').href = PU.url('imprimir.html') + '#r=' + PU.aB64(paraImprimir(ultimo)); };
+    $('bCorr').onclick = corregir;
+  }
+
+  function msg(id, clase, texto) { $(id).innerHTML = texto ? '<div class="aviso ' + clase + '">' + PU.esc(texto) + '</div>' : ''; }
+
+  async function consultar() {
+    const desde = $('desde').value, hasta = $('hasta').value;
+    if (!desde || !hasta || desde > hasta) return msg('msg', 'error', 'Revisa las fechas.');
+    msg('msg', 'info', 'Leyendo fichajes del tablero…');
+    $('bVer').disabled = true;
+    try {
+      const d0 = PU.diaAms(desde), d1 = PU.diaAms(hasta) + 24 * PU.H;
+      const acc = await PU.comentariosTablero(t, ctx.board, d0 - 2 * 24 * PU.H);
+      let tr = PU.tramos(PU.eventos(acc), aj.horasOlvido)
+        .filter(x => { const r = x.entrada || x.salida; return r >= d0 && r < d1; });
+      const fm = $('fm').value, fo = $('fo').value;
+      if (fm) tr = tr.filter(x => x.idMiembro === fm);
+      if (fo) tr = tr.filter(x => x.idCard === fo);
+      ultimo = { desde, hasta, tramos: tr };
+      msg('msg', '', '');
+      pintarTabla(ultimo);
+    } catch (e) {
+      $('msg').innerHTML = '';
+      if (e.sinAuth) return PU.pintarAutorizar(t, app, iniciar, e.message);
+      msg('msg', 'error', e.message);
+    } finally { if ($('bVer')) $('bVer').disabled = false; }
+  }
+
+  const nombre = id => nombres[id] || ('Usuario ' + id.slice(-5));
+
+  function porTrabajador(tr) {
+    const g = {};
+    for (const x of tr) (g[x.idMiembro] = g[x.idMiembro] || []).push(x);
+    return Object.keys(g).sort((a, b) => nombre(a).localeCompare(nombre(b))).map(id => {
+      const l = g[id];
+      return { id, nombre: nombre(id), tramos: l, ms: l.reduce((s, x) => s + (x.salida && x.entrada ? x.ms : 0), 0),
+        dias: new Set(l.map(x => PU.dia(x.entrada || x.salida))).size, avisos: l.filter(x => x.avisos.length).length };
+    });
+  }
+
+  function etiquetas(x) {
+    return x.avisos.map(a => '<span class="etq' + (/sin (salida|entrada)/i.test(a) ? ' rojo' : a === 'En curso' ? ' verde' : '') + '">' + PU.esc(a) + '</span>').join('') +
+      x.notas.map(n => '<div class="suave">📝 ' + PU.esc(n) + '</div>').join('');
+  }
+
+  function pintarTabla(r) {
+    const g = porTrabajador(r.tramos);
+    $('acciones').classList.toggle('oculto', !g.length);
+    if (!g.length) { $('resumen').innerHTML = ''; $('tabla').innerHTML = '<p class="suave">No hay fichajes en ese periodo.</p>'; return; }
+    const total = g.reduce((s, x) => s + x.ms, 0);
+    $('resumen').innerHTML = '<div class="tarjetas">' +
+      '<div>Trabajadores<b>' + g.length + '</b></div>' +
+      '<div>Horas totales<b>' + PU.hDec(total) + '</b></div>' +
+      '<div>Tramos con aviso<b>' + g.reduce((s, x) => s + x.avisos, 0) + '</b></div></div>';
+    let h = '<table><thead><tr><th>Fecha</th><th>Obra</th><th>Entrada</th><th>Salida</th><th class="num">Duración</th><th>Avisos y notas</th></tr></thead><tbody>';
+    for (const p of g) {
+      h += '<tr class="grupo"><td colspan="4">' + PU.esc(p.nombre) + ' · ' + p.dias + ' días</td><td class="num">' + PU.fDur(p.ms) + '</td><td></td></tr>';
+      for (const x of p.tramos) {
+        h += '<tr><td>' + PU.fFecha(x.entrada || x.salida) + '</td><td>' + PU.esc(x.obra) + '</td>' +
+          '<td>' + (x.entrada ? PU.fHora(x.entrada) : '—') + '</td>' +
+          '<td>' + (x.salida ? PU.fHora(x.salida) + (PU.dia(x.salida) !== PU.dia(x.entrada || x.salida) ? ' (' + PU.fFecha(x.salida) + ')' : '') : '—') + '</td>' +
+          '<td class="num">' + (x.entrada && (x.salida || x.avisos.includes('En curso')) ? PU.fDur(x.ms) : '—') + '</td>' +
+          '<td>' + etiquetas(x) + '</td></tr>';
+      }
+    }
+    $('tabla').innerHTML = h + '</tbody></table>';
+  }
+
+  function filasCsv(r) {
+    const f = [['Trabajador', 'Fecha', 'Obra', 'Hora entrada', 'Hora salida', 'Duración', 'Horas (decimal)', 'Avisos', 'Notas']];
+    for (const p of porTrabajador(r.tramos)) for (const x of p.tramos) {
+      const cerrado = x.entrada && x.salida;
+      f.push([p.nombre, PU.fFecha(x.entrada || x.salida), x.obra,
+        x.entrada ? PU.fFechaHora(x.entrada) : '', x.salida ? PU.fFechaHora(x.salida) : '',
+        cerrado ? PU.fDur(x.ms) : '', cerrado ? PU.hDec(x.ms) : '', x.avisos.join(' | '), x.notas.join(' | ')]);
+    }
+    return f;
+  }
+
+  function paraImprimir(r) {
+    return {
+      empresa: aj.empresa, cif: aj.cif, centro: aj.centro, desde: r.desde, hasta: r.hasta,
+      trab: porTrabajador(r.tramos).map(p => ({
+        n: p.nombre,
+        f: p.tramos.map(x => [x.entrada || x.salida, x.entrada, x.salida, x.entrada && x.salida ? x.ms : null, x.obra, x.avisos.join(' | ')])
+      }))
+    };
+  }
+
+  async function corregir() {
+    const idM = $('cm').value, idCard = $('co').value, tipo = $('ct').value, mot = $('cmot').value.trim();
+    const hora = new Date($('ch').value).getTime();
+    if (!idM || !idCard) return msg('cmsg', 'error', 'Elige trabajador y obra.');
+    if (!hora) return msg('cmsg', 'error', 'Indica fecha y hora.');
+    if (hora > Date.now() + 60000) return msg('cmsg', 'error', 'La hora no puede ser futura.');
+    if (!mot) return msg('cmsg', 'error', 'El motivo es obligatorio.');
+    $('bCorr').disabled = true;
+    try {
+      const yo = await t.member('id');
+      const porOtro = yo.id !== idM;
+      await PU.comentar(t, idCard, PU.textoFichaje({ tipo, hora, declarada: true, nombre: nombres[idM], porOtro, idMiembro: idM, nota: mot }));
+      if (tipo === 'S') {
+        try { const p = await t.get(idCard, 'shared', 'presentes', {}); delete p[idM]; await t.set(idCard, 'shared', 'presentes', p); } catch (e) { /* caché */ }
+      }
+      msg('cmsg', 'ok', 'Corrección registrada. ' + (tipo === 'E' ? 'Entrada' : 'Salida') + ' de ' + nombres[idM] + ' el ' + PU.fFechaHora(hora) + '.');
+      $('cmot').value = '';
+      consultar();
+    } catch (e) { msg('cmsg', 'error', e.message); }
+    finally { $('bCorr').disabled = false; }
+  }
+
+  t.render(() => { if (!iniciado) iniciar(); });
+})();
+</script>
+</body>
+</html>
