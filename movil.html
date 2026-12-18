@@ -1,0 +1,207 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#172b4d">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="Fichar">
+  <link rel="manifest" href="manifest.json">
+  <link rel="icon" href="img/reloj.svg">
+  <title>Fichar jornada</title>
+  <style>
+    * { box-sizing: border-box; }
+    body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; background: #f1f2f4; color: #172b4d; font-size: 16px; }
+    header { background: #172b4d; color: #fff; padding: 14px 16px; padding-top: max(14px, env(safe-area-inset-top)); }
+    header b { font-size: 18px; display: block; }
+    header span { font-size: 13px; opacity: .8; }
+    main { padding: 14px; max-width: 480px; margin: 0 auto; }
+    .caja { background: #fff; border-radius: 10px; padding: 14px; margin-bottom: 12px; box-shadow: 0 1px 2px rgba(0,0,0,.08); }
+    .estado { font-size: 17px; border-left: 5px solid #8590a2; }
+    .estado.dentro { border-left-color: #22a06b; background: #f0fff8; }
+    .reloj { font-size: 42px; font-weight: 700; text-align: center; letter-spacing: 1px; margin: 4px 0; }
+    .fecha { text-align: center; color: #626f86; margin-bottom: 4px; }
+    button { width: 100%; border: 0; border-radius: 10px; padding: 18px; font-size: 19px; font-weight: 700; margin: 6px 0; cursor: pointer; }
+    button:disabled { opacity: .55; }
+    .entrada { background: #1f845a; color: #fff; }
+    .salida { background: #c9372c; color: #fff; }
+    .sec { background: #e9f2ff; color: #0c66e4; font-size: 16px; padding: 12px; font-weight: 600; }
+    input[type=text], input[type=datetime-local] { width: 100%; font-size: 16px; padding: 10px; border: 1px solid #b7bfcc; border-radius: 8px; margin: 4px 0 8px; }
+    label { font-size: 13px; font-weight: 600; color: #44546f; display: block; margin-top: 6px; }
+    .suave { color: #626f86; font-size: 13px; }
+    .aviso { padding: 10px 12px; border-radius: 8px; margin: 8px 0; font-size: 14px; }
+    .error { background: #ffeceb; color: #ae2e24; } .ok { background: #dcfff1; color: #216e4e; }
+    .info { background: #e9f2ff; color: #0055cc; } .alerta { background: #fff7d6; color: #7f5f01; }
+    table { width: 100%; border-collapse: collapse; font-size: 15px; }
+    td { padding: 6px 4px; border-bottom: 1px solid #eee; }
+    td.n { text-align: right; }
+    details summary { color: #0c66e4; cursor: pointer; font-size: 14px; margin: 6px 0; }
+    a { color: #0c66e4; }
+  </style>
+</head>
+<body>
+<header><b>⏱ Fichar jornada</b><span id="sub">Cargando…</span></header>
+<main id="app"></main>
+<script src="js/comun.js"></script>
+<script>
+(function () {
+  'use strict';
+  const app = document.getElementById('app');
+  const $ = id => document.getElementById(id);
+  const qs = new URLSearchParams(location.search);
+  // El enlace trae ?key=...&tablero=...; se recuerdan por si el móvil abre la app sin ellos
+  if (PU.KEY && qs.get('tablero')) localStorage.setItem('rj_enlace', JSON.stringify({ key: PU.KEY, tablero: qs.get('tablero').trim() }));
+  const guardado = JSON.parse(localStorage.getItem('rj_enlace') || '{}');
+  const KEY = PU.KEY || guardado.key || '', TABLERO = (qs.get('tablero') || guardado.tablero || '').trim();
+  const CLAVE_TOKEN = 'rj_token_' + KEY.slice(0, 8);
+  let token, yo, tablero, idCard, estado, tramosHoy = [];
+
+  // Guarda el token que devuelve Trello tras autorizar (#token=...)
+  const m = /token=([0-9a-zA-Z]+)/.exec(location.hash);
+  if (m) { localStorage.setItem(CLAVE_TOKEN, m[1]); history.replaceState(null, '', location.pathname + location.search); }
+  token = localStorage.getItem(CLAVE_TOKEN);
+
+  function aviso(clase, texto) { return '<div class="aviso ' + clase + '">' + PU.esc(texto) + '</div>'; }
+
+  async function api(metodo, ruta, params, cuerpo) {
+    const u = new URL('https://api.trello.com/1/' + ruta);
+    u.searchParams.set('key', KEY); u.searchParams.set('token', token);
+    if (params) for (const k in params) if (params[k] != null) u.searchParams.set(k, params[k]);
+    const r = await fetch(u.href, { method: metodo, body: cuerpo ? new URLSearchParams(cuerpo) : undefined });
+    if (r.status === 401) { localStorage.removeItem(CLAVE_TOKEN); token = null; throw Object.assign(new Error('La conexión con Trello ha caducado.'), { sinAuth: true }); }
+    if (!r.ok) throw new Error('Trello respondió ' + r.status + ': ' + (await r.text()).slice(0, 150));
+    return r.json();
+  }
+
+  function pedirAutorizacion(motivo) {
+    $('sub').textContent = 'Conectar con Trello';
+    app.innerHTML = '<div class="caja">' + (motivo ? aviso('alerta', motivo) : '') +
+      '<p>Para fichar desde el móvil, conecta esta página con tu cuenta de Trello. Solo se hace una vez.</p>' +
+      '<p class="suave">Trello te avisará de que la aplicación no sigue sus directrices de privacidad: es normal en aplicaciones propias. Pulsa <b>Permitir</b>.</p>' +
+      '<button class="entrada" id="bAut">Conectar con Trello</button></div>';
+    $('bAut').onclick = () => {
+      const ret = location.origin + location.pathname + location.search;
+      location.href = 'https://trello.com/1/authorize?expiration=never&scope=read,write&response_type=token&callback_method=fragment' +
+        '&name=' + encodeURIComponent('Registro de jornada') + '&key=' + KEY + '&return_url=' + encodeURIComponent(ret);
+    };
+  }
+
+  async function buscarTarjeta() {
+    const cards = await api('GET', 'boards/' + tablero.id + '/cards', { fields: 'name' });
+    const c = cards.find(x => x.name.indexOf('⏱ Registro de jornada') === 0);
+    if (c) return c.id;
+    const lists = await api('GET', 'boards/' + tablero.id + '/lists', { fields: 'name' });
+    if (!lists.length) throw new Error('El tablero no tiene listas.');
+    const n = await api('POST', 'cards', null, {
+      idList: lists[0].id, pos: 'bottom', name: '⏱ Registro de jornada (no borrar ni archivar)',
+      desc: 'Aquí se guardan los fichajes de entrada y salida del Power-Up «Registro de jornada». No borres esta tarjeta ni sus comentarios: es el registro legal de jornada (conservar 4 años).'
+    });
+    return n.id;
+  }
+
+  async function cargarEstado() {
+    const acc = [];
+    let before = null;
+    const since = new Date(Date.now() - 4 * 24 * PU.H).toISOString();
+    for (let i = 0; i < 10; i++) {
+      const p = await api('GET', 'boards/' + tablero.id + '/actions', { filter: 'commentCard', limit: 1000, since, before, fields: 'data,date,idMemberCreator', memberCreator: 'false' });
+      acc.push.apply(acc, p);
+      if (p.length < 1000) break;
+      before = p[p.length - 1].id;
+    }
+    const ev = PU.eventos(acc).filter(e => e.idMiembro === yo.id);
+    const ult = ev[ev.length - 1];
+    estado = ult && ult.tipo === 'E' ? ult : null;
+    if (estado) estado.olvido = Date.now() - estado.t > 16 * PU.H;
+    const hoy = PU.dia(Date.now());
+    tramosHoy = PU.tramos(ev, 16).filter(x => PU.dia(x.entrada || x.salida) === hoy);
+  }
+
+  async function iniciar() {
+    if (!KEY || !TABLERO) {
+      app.innerHTML = '<div class="caja">' + aviso('error', 'Enlace incompleto. Pide a tu encargado el enlace de fichar (está en los Ajustes del Power-Up en Trello).') + '</div>';
+      $('sub').textContent = ''; return;
+    }
+    if (!token) return pedirAutorizacion();
+    app.innerHTML = '<div class="caja suave">Cargando…</div>';
+    try {
+      [yo, tablero] = await Promise.all([api('GET', 'members/me', { fields: 'fullName,username' }), api('GET', 'boards/' + TABLERO, { fields: 'name' })]);
+      $('sub').textContent = yo.fullName + ' · ' + tablero.name;
+      await cargarEstado();
+      pintar();
+    } catch (e) {
+      if (e.sinAuth) return pedirAutorizacion(e.message);
+      app.innerHTML = '<div class="caja">' + aviso('error', e.message) + '<button class="sec" onclick="location.reload()">Reintentar</button></div>';
+    }
+  }
+
+  let relojTimer;
+  function pintar() {
+    clearInterval(relojTimer);
+    let h = '<div class="caja"><div class="reloj" id="reloj"></div><div class="fecha">' + new Date().toLocaleDateString('es-ES', { weekday: 'long', day: 'numeric', month: 'long' }) + '</div></div>';
+    if (estado) {
+      h += '<div class="caja estado dentro">🟢 <b>Jornada iniciada</b> a las <b>' + PU.fHora(estado.t) + '</b>' +
+        (PU.dia(estado.t) !== PU.dia(Date.now()) ? ' del ' + PU.fFecha(estado.t) : '') + '<br><span class="suave" id="llevas"></span></div>';
+      if (estado.olvido) h += aviso('alerta', 'Parece que olvidaste fichar la salida. Abre «¿Olvidaste fichar?» y pon la hora real.');
+      h += '<button class="salida" id="bF" data-tipo="S">Fichar SALIDA</button>';
+    } else {
+      h += '<div class="caja estado">⚪ <b>Jornada no iniciada</b></div>';
+      h += '<button class="entrada" id="bF" data-tipo="E">Fichar ENTRADA</button>';
+    }
+    h += '<div class="caja"><label>Nota (opcional)</label><input type="text" id="nota" maxlength="200" placeholder="Ej.: salgo a comer, médico…">' +
+      '<label style="font-weight:400"><input type="checkbox" id="ubi" checked> Añadir mi ubicación</label>' +
+      '<details id="olv"><summary>¿Olvidaste fichar? Poner otra hora</summary><label>Hora real</label><input type="datetime-local" id="horaReal" value="' + PU.aInputLocal(Date.now()) + '">' +
+      '<p class="suave">Quedará marcado como hora declarada. La nota es obligatoria (motivo).</p></details><div id="msg"></div></div>';
+    if (tramosHoy.length) {
+      const tot = tramosHoy.reduce((s, x) => s + (x.entrada && x.salida ? x.ms : 0), 0);
+      h += '<div class="caja"><b>Hoy</b><table>' + tramosHoy.map(x => '<tr><td>' + (x.entrada ? PU.fHora(x.entrada) : '—') + ' – ' + (x.salida ? PU.fHora(x.salida) : 'ahora') +
+        '</td><td class="n">' + (x.entrada && x.salida ? PU.fDur(x.ms) : '') + '</td></tr>').join('') +
+        '<tr><td><b>Total cerrado</b></td><td class="n"><b>' + PU.fDur(tot) + '</b></td></tr></table></div>';
+    }
+    h += '<p class="suave" style="text-align:center">Añade esta página a la pantalla de inicio para tenerla como una app.<br><a href="#" id="salir">Desconectar este móvil</a></p>';
+    app.innerHTML = h;
+    const tic = () => {
+      $('reloj').textContent = PU.fHora(Date.now()) + ':' + PU.pad(new Date().getSeconds());
+      if ($('llevas') && estado) $('llevas').textContent = 'Llevas ' + PU.fDur(Date.now() - estado.t);
+    };
+    tic(); relojTimer = setInterval(tic, 1000);
+    $('bF').onclick = () => fichar($('bF').dataset.tipo);
+    $('salir').onclick = ev => { ev.preventDefault(); if (confirm('¿Desconectar este móvil de Trello?')) { localStorage.removeItem(CLAVE_TOKEN); location.reload(); } };
+  }
+
+  async function fichar(tipo) {
+    const nota = $('nota').value.trim();
+    const manual = $('olv').open;
+    let hora = Date.now();
+    const msg = (c, t) => { $('msg').innerHTML = aviso(c, t); };
+    if (manual) {
+      hora = new Date($('horaReal').value).getTime();
+      if (!hora) return msg('error', 'Indica la hora real.');
+      if (hora > Date.now() + 60000) return msg('error', 'La hora no puede ser futura.');
+      if (!nota) return msg('error', 'Escribe el motivo en la nota.');
+      if (tipo === 'S' && hora <= estado.t) return msg('error', 'La salida debe ser posterior a la entrada (' + PU.fFechaHora(estado.t) + ').');
+    }
+    $('bF').disabled = true;
+    msg('info', 'Registrando…');
+    try {
+      const ubic = $('ubi').checked ? await PU.ubicacion() : null;
+      if (!idCard) idCard = await buscarTarjeta();
+      await api('POST', 'cards/' + idCard + '/actions/comments', null, { text: PU.textoFichaje({ tipo, hora, declarada: manual, ubic, nota }) });
+      await cargarEstado();
+      pintar();
+      $('msg').innerHTML = aviso('ok', '✔ ' + (tipo === 'E' ? 'Entrada' : 'Salida') + ' registrada a las ' + PU.fHora(hora) + (ubic ? ' (con ubicación)' : ''));
+      if (navigator.vibrate) navigator.vibrate(120);
+    } catch (e) {
+      if (e.sinAuth) return pedirAutorizacion(e.message);
+      $('bF').disabled = false;
+      msg('error', 'No se pudo registrar: ' + e.message);
+    }
+  }
+
+  document.addEventListener('visibilitychange', () => { if (!document.hidden && yo) cargarEstado().then(pintar).catch(() => {}); });
+  iniciar();
+})();
+</script>
+</body>
+</html>
