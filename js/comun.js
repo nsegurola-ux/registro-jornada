@@ -84,7 +84,7 @@
     u.searchParams.set('token', tok);
     if (params) for (const k in params) if (params[k] != null) u.searchParams.set(k, params[k]);
     const opc = { method: metodo };
-    if (cuerpo) opc.body = new URLSearchParams(cuerpo);
+    if (cuerpo) opc.body = cuerpo instanceof FormData ? cuerpo : new URLSearchParams(cuerpo);
     for (let i = 0; i < 4; i++) {
       const r = await fetch(u.href, opc);
       if (r.status === 429) { await new Promise(ok => setTimeout(ok, 1500 * (i + 1))); continue; }
@@ -130,7 +130,8 @@
   //   [fichaje:v1:S:<ms>]                  salida con hora declarada (olvido/corrección)
   //   [fichaje:v1:E:<ms|->:<idMiembro>]    fichaje registrado por otra persona
   const RE_F = /\[fichaje:v1:([ES])(?::(\d+|-))?(?::([0-9a-f]{24}))?\]/;
-  const RE_P = /`parte:v1:([A-Za-z0-9_-]+)`/;
+  // Datos del parte dentro del comentario: formato nuevo (oculto en el enlace «Abrir el parte») o antiguo (código visible)
+  const RE_P = /imprimir\.html#p=([A-Za-z0-9_-]+)\)|`parte:v1:([A-Za-z0-9_-]+)`/;
   const RE_NOTA = / · (Nota|Motivo): (.*?) \[fichaje:v1/;
   const RE_UBI = /maps\?q=(-?\d+(?:\.\d+)?),(-?\d+(?:\.\d+)?)/;
 
@@ -276,12 +277,130 @@
       d.personal.map(p => p.n + (p.e ? ' ' + p.e + '–' + (p.s || '?') : '') + (p.h != null ? ' (' + String(p.h).replace('.', ',') + ' h)' : '')).join('; '));
     const sec = [['Trabajos realizados', d.trabajos], ['Materiales', d.materiales], ['Maquinaria y medios', d.medios], ['Incidencias', d.incidencias], ['Observaciones', d.observaciones]];
     for (const s of sec) if (s[1]) l.push('**' + s[0] + ':** ' + s[1]);
-    if (d.fotos) l.push('**Fotos:** ' + d.fotos + ' (adjuntas en la tarjeta)');
-    const copia = Object.assign({}, d); delete copia.empresa; delete copia.cif;
-    l.push('`parte:v1:' + aB64(copia) + '`');
+    if (d.fotos) l.push('**Fotos:** ' + d.fotos + (d.pdfNombre ? ', dentro del PDF adjunto «' + d.pdfNombre + '»' : ' (adjuntas en la tarjeta)'));
+    // Los datos van dentro del enlace: en Trello solo se ve «Abrir el parte», que abre la hoja para ver o imprimir
+    l.push('', '[🖨 Abrir el parte (ver / imprimir)](' + new URL('imprimir.html', BASE).href + '#p=' + aB64(d) + ')');
     return l.join('\n');
   }
 
+  // Reduce la foto a 1600 px en JPEG. Devuelve { blob, w, h } (w/h = 0 si no se pudo leer)
+  function comprimir(file) {
+    return new Promise(ok => {
+      const img = new Image();
+      img.onload = () => {
+        const max = 1600, s = Math.min(1, max / Math.max(img.width, img.height));
+        const c = document.createElement('canvas');
+        c.width = Math.round(img.width * s); c.height = Math.round(img.height * s);
+        c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+        c.toBlob(b => ok(b ? { blob: b, w: c.width, h: c.height } : { blob: file, w: 0, h: 0 }), 'image/jpeg', 0.82);
+      };
+      img.onerror = () => ok({ blob: file, w: 0, h: 0 });
+      img.src = URL.createObjectURL(file);
+    });
+  }
+
+  // ---------- PDF del parte (con las fotos dentro), que se adjunta a la tarjeta ----------
+  let cargaJsPDF = null;
+  function jsPDFlib() {
+    if (w.jspdf) return Promise.resolve(w.jspdf.jsPDF);
+    if (!cargaJsPDF) cargaJsPDF = new Promise((ok, mal) => {
+      const s = document.createElement('script');
+      s.src = 'https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js';
+      s.onload = () => ok(w.jspdf.jsPDF);
+      s.onerror = () => { cargaJsPDF = null; mal(new Error('no se pudo cargar el generador de PDF')); };
+      document.head.appendChild(s);
+    });
+    return cargaJsPDF;
+  }
+  const aDataUrl = blob => new Promise((ok, mal) => { const r = new FileReader(); r.onload = () => ok(r.result); r.onerror = mal; r.readAsDataURL(blob); });
+  // Las fuentes básicas del PDF solo admiten caracteres latinos: se quitan emojis y similares
+  const lat = s => String(s == null ? '' : s).replace(/[\u2018\u2019]/g, "'").replace(/[\u201C\u201D]/g, '"').replace(/[\u2013\u2014]/g, '-').replace(/…/g, '...').replace(/[^\x09\x0A\x0D\x20-\xFF€]/g, '');
+
+  async function pdfParte(d, imgs, autor) {
+    const JsPDF = await jsPDFlib();
+    const pdf = new JsPDF({ unit: 'mm', format: 'a4' });
+    const M = 15, W = 210 - 2 * M, ALTO = 297 - M;
+    let y = M;
+    const salto = h => { if (y + h > ALTO) { pdf.addPage(); y = M; } };
+    const fuente = (tam, negrita) => { pdf.setFontSize(tam); pdf.setFont('helvetica', negrita ? 'bold' : 'normal'); };
+    const cabecera = titulo => {
+      fuente(15, true); pdf.text(titulo, M, y + 5);
+      fuente(10, false); pdf.text('Fecha: ' + fDia(d.fecha), M + W, y + 5, { align: 'right' });
+      y += 10;
+      const emp = [d.empresa, d.cif ? 'CIF ' + d.cif : ''].filter(Boolean).join(' · ');
+      if (emp) { fuente(10, true); pdf.text(lat(emp), M, y + 1); y += 5; }
+      pdf.setLineWidth(0.6); pdf.line(M, y, M + W, y); y += 6;
+    };
+    cabecera('PARTE DE OBRA');
+    fuente(10, true); pdf.text('Obra:', M, y);
+    fuente(10, false); const lo = pdf.splitTextToSize(lat(d.obra), W - 27); pdf.text(lo, M + 27, y); y += lo.length * 4.6;
+    const linea = (et, v) => { if (!v) return; fuente(10, true); pdf.text(et, M, y); fuente(10, false); pdf.text(lat(v), M + 27, y); y += 5; };
+    linea('Responsable:', d.resp); linea('Tiempo:', d.clima);
+    y += 2;
+    // Personal
+    const col = [M, M + 95, M + 155, M + W];
+    const fila = (cels, negrita, fondo) => {
+      salto(7);
+      if (fondo) { pdf.setFillColor(235, 235, 235); pdf.rect(M, y, W, 6.5, 'F'); }
+      pdf.setLineWidth(0.2); pdf.rect(M, y, W, 6.5); pdf.line(col[1], y, col[1], y + 6.5); pdf.line(col[2], y, col[2], y + 6.5);
+      fuente(9, negrita);
+      pdf.text(pdf.splitTextToSize(lat(cels[0]), col[1] - col[0] - 3)[0] || '', col[0] + 1.5, y + 4.5);
+      pdf.text(pdf.splitTextToSize(lat(cels[1]), col[2] - col[1] - 3)[0] || '', col[1] + 1.5, y + 4.5);
+      pdf.text(lat(cels[2]), col[3] - 1.5, y + 4.5, { align: 'right' });
+      y += 6.5;
+    };
+    fila(['Nombre', 'Empresa', 'Horas'], true, true);
+    let tot = 0;
+    for (const x of d.personal) { tot += x.h || 0; fila([x.n, x.emp, x.h != null ? x.h.toFixed(2).replace('.', ',') : ''], false); }
+    fila(['', 'Total horas', tot.toFixed(2).replace('.', ',')], true, true);
+    y += 4;
+    // Apartados
+    for (const [t, v] of [['TRABAJOS REALIZADOS', d.trabajos], ['MATERIALES EMPLEADOS', d.materiales], ['MAQUINARIA Y MEDIOS AUXILIARES', d.medios], ['INCIDENCIAS / SEGURIDAD', d.incidencias], ['OBSERVACIONES', d.observaciones]]) {
+      fuente(10, false);
+      const ls = v ? pdf.splitTextToSize(lat(v), W - 4) : [];
+      salto(10);
+      fuente(8.5, true); pdf.setTextColor(70); pdf.text(t, M, y); pdf.setTextColor(0); y += 1.5;
+      fuente(10, false);
+      let i = 0;
+      do {
+        const caben = Math.max(1, Math.floor((ALTO - y - 3) / 4.6));
+        const trozo = ls.slice(i, i + caben);
+        const h = Math.max(8, trozo.length * 4.6 + 3);
+        pdf.setLineWidth(0.2); pdf.rect(M, y, W, h);
+        if (trozo.length) pdf.text(trozo, M + 2, y + 5);
+        y += h; i += caben;
+        if (i < ls.length) { pdf.addPage(); y = M; }
+      } while (i < ls.length);
+      y += 4;
+    }
+    if (imgs.length) { fuente(9, false); pdf.text('Fotos: ' + imgs.length + ' (en las páginas siguientes)', M, y + 2); y += 6; }
+    salto(28); y += 14;
+    pdf.setLineWidth(0.3); pdf.line(M, y, M + 85, y); pdf.line(M + W - 85, y, M + W, y);
+    fuente(8.5, false); pdf.text('Firma del responsable', M, y + 4); pdf.text('Conforme (cliente / dirección facultativa)', M + W - 85, y + 4);
+    // Fotos: dos por página
+    for (let i = 0; i < imgs.length; i++) {
+      if (i % 2 === 0) { pdf.addPage(); y = M; cabecera('FOTOS DEL PARTE'); fuente(10, false); pdf.text(pdf.splitTextToSize(lat(d.obra), W)[0], M, y); y += 5; }
+      const caja = (ALTO - M - 30) / 2 - 10, im = imgs[i];
+      const s = Math.min(W / im.w, caja / im.h), w = im.w * s, h = im.h * s;
+      pdf.addImage(im.dataUrl, 'JPEG', M + (W - w) / 2, y, w, h);
+      y += h + 2; fuente(8, false); pdf.text('Foto ' + (i + 1), M, y + 2); y += 8;
+    }
+    const n = pdf.getNumberOfPages();
+    for (let i = 1; i <= n; i++) {
+      pdf.setPage(i); fuente(7.5, false); pdf.setTextColor(110);
+      pdf.text('Parte de obra ' + fDia(d.fecha) + ' · generado el ' + fFechaHora(Date.now()) + ' por ' + lat(autor || '') + ' · página ' + i + ' de ' + n, M, 297 - 8);
+      pdf.setTextColor(0);
+    }
+    return pdf.output('blob');
+  }
+
+  // Nombre de archivo que no repita uno ya adjunto: «Parte de obra 18-12-2026.pdf», «… (2).pdf»…
+  function nombreLibre(base, ext, usados) {
+    const u = new Set(usados || []);
+    let n = base + ext, i = 2;
+    while (u.has(n)) n = base + ' (' + (i++) + ')' + ext;
+    return n;
+  }
   // Enlace de descarga del PDF del parte (adjunto en la tarjeta; Trello pide haber iniciado sesión)
   function urlPdf(p) {
     return 'https://trello.com/1/cards/' + p.idCard + '/attachments/' + p.pdfId + '/download/' + encodeURIComponent(p.pdfNombre || 'parte.pdf');
@@ -292,7 +411,7 @@
     for (const a of acc || []) {
       const m = RE_P.exec((a.data && a.data.text) || '');
       if (!m) continue;
-      try { const p = deB64(m[1]); p._autor = a.memberCreator ? a.memberCreator.fullName : ''; p._cuando = Date.parse(a.date); out.push(p); } catch (e) { /* parte ilegible */ }
+      try { const p = deB64(m[1] || m[2]); p._autor = a.memberCreator ? a.memberCreator.fullName : ''; p._cuando = Date.parse(a.date); out.push(p); } catch (e) { /* parte ilegible */ }
     }
     return out.sort((x, y) => y.fecha.localeCompare(x.fecha) || y._cuando - x._cuando);
   }
@@ -386,7 +505,7 @@
     fFecha, fHora, fFechaHora, dia, diaAms, fDia, fDur, hDec, aInputLocal, pad,
     esc, limpiaLinea, aB64, deB64,
     autorizado, api, comentar, comentariosTablero, comentariosTarjeta,
-    RE_P, textoParte, leerPartes, urlPdf, textoFichaje, eventos, tramos, jornadas, miEstado, guardarCache, tarjetaRegistro,
+    RE_P, textoParte, leerPartes, urlPdf, comprimir, aDataUrl, pdfParte, nombreLibre, textoFichaje, eventos, tramos, jornadas, miEstado, guardarCache, tarjetaRegistro,
     ubicacion, ajustes, obras, opcionesObras, miembros,
     pintarAutorizar, errorEn, csv, descargar
   };
