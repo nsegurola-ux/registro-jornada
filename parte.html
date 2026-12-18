@@ -177,6 +177,7 @@
       }
       const txt = PU.textoParte(d);
       await PU.comentar(t, card.id, txt);
+      try { await PU.apuntarParte((m, r, q, b) => PU.api(t, m, r, q, b), card.id, d); } catch (e) { if (e.sinAuth) throw e; }
       $('fFotos').value = ''; $('vistaFotos').innerHTML = '';
       acciones = await PU.comentariosTarjeta(t, card.id);
       partes = leerPartes(acciones);
