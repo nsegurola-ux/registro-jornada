@@ -105,7 +105,7 @@
     document.head.appendChild(l);
   }
   // Actualización automática: si hay versión nueva publicada, se descarga y la app se recarga sola
-  const VERSION = '2026-12-18f';
+  const VERSION = '2026-12-18h';
   fetch('version.txt?' + Date.now(), { cache: 'no-store' }).then(r => r.ok ? r.text() : '').then(v => {
     v = (v || '').trim();
     if (!v || v === VERSION || sessionStorage.getItem('rj_act') === v) return;
@@ -427,117 +427,6 @@
     } catch (e) { /* no crítico */ }
   }
 
-  // Reduce la foto a 1600 px en JPEG. Devuelve { blob, w, h } (w/h = 0 si no se pudo leer)
-  function comprimir(file) {
-    return new Promise(ok => {
-      const img = new Image();
-      img.onload = () => {
-        const max = 1600, s = Math.min(1, max / Math.max(img.width, img.height));
-        const c = document.createElement('canvas');
-        c.width = Math.round(img.width * s); c.height = Math.round(img.height * s);
-        c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
-        c.toBlob(b => ok(b ? { blob: b, w: c.width, h: c.height } : { blob: file, w: 0, h: 0 }), 'image/jpeg', 0.82);
-      };
-      img.onerror = () => ok({ blob: file, w: 0, h: 0 });
-      img.src = URL.createObjectURL(file);
-    });
-  }
-
-  // ---------- PDF del parte (con las fotos dentro), que se adjunta a la tarjeta ----------
-  let cargaJsPDF = null;
-  function jsPDFlib() {
-    if (window.jspdf) return Promise.resolve(window.jspdf.jsPDF);
-    if (!cargaJsPDF) cargaJsPDF = new Promise((ok, mal) => {
-      const s = document.createElement('script');
-      s.src = 'https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js';
-      s.onload = () => ok(window.jspdf.jsPDF);
-      s.onerror = () => { cargaJsPDF = null; mal(new Error('no se pudo cargar el generador de PDF')); };
-      document.head.appendChild(s);
-    });
-    return cargaJsPDF;
-  }
-  const aDataUrl = blob => new Promise((ok, mal) => { const r = new FileReader(); r.onload = () => ok(r.result); r.onerror = mal; r.readAsDataURL(blob); });
-  // Las fuentes básicas del PDF solo admiten caracteres latinos: se quitan emojis y similares
-  const lat = s => String(s == null ? '' : s).replace(/[\u2018\u2019]/g, "'").replace(/[\u201C\u201D]/g, '"').replace(/[\u2013\u2014]/g, '-').replace(/…/g, '...').replace(/[^\x09\x0A\x0D\x20-\xFF€]/g, '');
-
-  async function pdfParte(d, imgs) {
-    const JsPDF = await jsPDFlib();
-    const pdf = new JsPDF({ unit: 'mm', format: 'a4' });
-    const M = 15, W = 210 - 2 * M, ALTO = 297 - M;
-    let y = M;
-    const salto = h => { if (y + h > ALTO) { pdf.addPage(); y = M; } };
-    const fuente = (tam, negrita) => { pdf.setFontSize(tam); pdf.setFont('helvetica', negrita ? 'bold' : 'normal'); };
-    const cabecera = titulo => {
-      fuente(15, true); pdf.text(titulo, M, y + 5);
-      fuente(10, false); pdf.text('Fecha: ' + PU.fDia(d.fecha), M + W, y + 5, { align: 'right' });
-      y += 10;
-      const emp = [aj.empresa, aj.cif ? 'CIF ' + aj.cif : ''].filter(Boolean).join(' · ');
-      if (emp) { fuente(10, true); pdf.text(lat(emp), M, y + 1); y += 5; }
-      pdf.setLineWidth(0.6); pdf.line(M, y, M + W, y); y += 6;
-    };
-    cabecera('PARTE DE OBRA');
-    fuente(10, true); pdf.text('Obra:', M, y);
-    fuente(10, false); const lo = pdf.splitTextToSize(lat(d.obra), W - 27); pdf.text(lo, M + 27, y); y += lo.length * 4.6;
-    const linea = (et, v) => { if (!v) return; fuente(10, true); pdf.text(et, M, y); fuente(10, false); pdf.text(lat(v), M + 27, y); y += 5; };
-    linea('Responsable:', d.resp); linea('Tiempo:', d.clima);
-    y += 2;
-    // Personal
-    const col = [M, M + 95, M + 155, M + W];
-    const fila = (cels, negrita, fondo) => {
-      salto(7);
-      if (fondo) { pdf.setFillColor(235, 235, 235); pdf.rect(M, y, W, 6.5, 'F'); }
-      pdf.setLineWidth(0.2); pdf.rect(M, y, W, 6.5); pdf.line(col[1], y, col[1], y + 6.5); pdf.line(col[2], y, col[2], y + 6.5);
-      fuente(9, negrita);
-      pdf.text(pdf.splitTextToSize(lat(cels[0]), col[1] - col[0] - 3)[0] || '', col[0] + 1.5, y + 4.5);
-      pdf.text(pdf.splitTextToSize(lat(cels[1]), col[2] - col[1] - 3)[0] || '', col[1] + 1.5, y + 4.5);
-      pdf.text(lat(cels[2]), col[3] - 1.5, y + 4.5, { align: 'right' });
-      y += 6.5;
-    };
-    fila(['Nombre', 'Empresa', 'Horas'], true, true);
-    let tot = 0;
-    for (const x of d.personal) { tot += x.h || 0; fila([x.n, x.emp, x.h != null ? x.h.toFixed(2).replace('.', ',') : ''], false); }
-    fila(['', 'Total horas', tot.toFixed(2).replace('.', ',')], true, true);
-    y += 4;
-    // Apartados
-    for (const [t, v] of [['TRABAJOS REALIZADOS', d.trabajos], ['MATERIALES EMPLEADOS', d.materiales], ['MAQUINARIA Y MEDIOS AUXILIARES', d.medios], ['INCIDENCIAS / SEGURIDAD', d.incidencias], ['OBSERVACIONES', d.observaciones]]) {
-      fuente(10, false);
-      const ls = v ? pdf.splitTextToSize(lat(v), W - 4) : [];
-      salto(10);
-      fuente(8.5, true); pdf.setTextColor(70); pdf.text(t, M, y); pdf.setTextColor(0); y += 1.5;
-      fuente(10, false);
-      let i = 0;
-      do {
-        const caben = Math.max(1, Math.floor((ALTO - y - 3) / 4.6));
-        const trozo = ls.slice(i, i + caben);
-        const h = Math.max(8, trozo.length * 4.6 + 3);
-        pdf.setLineWidth(0.2); pdf.rect(M, y, W, h);
-        if (trozo.length) pdf.text(trozo, M + 2, y + 5);
-        y += h; i += caben;
-        if (i < ls.length) { pdf.addPage(); y = M; }
-      } while (i < ls.length);
-      y += 4;
-    }
-    if (imgs.length) { fuente(9, false); pdf.text('Fotos: ' + imgs.length + ' (en las páginas siguientes)', M, y + 2); y += 6; }
-    salto(28); y += 14;
-    pdf.setLineWidth(0.3); pdf.line(M, y, M + 85, y); pdf.line(M + W - 85, y, M + W, y);
-    fuente(8.5, false); pdf.text('Firma del responsable', M, y + 4); pdf.text('Conforme (cliente / dirección facultativa)', M + W - 85, y + 4);
-    // Fotos: dos por página
-    for (let i = 0; i < imgs.length; i++) {
-      if (i % 2 === 0) { pdf.addPage(); y = M; cabecera('FOTOS DEL PARTE'); fuente(10, false); pdf.text(pdf.splitTextToSize(lat(d.obra), W)[0], M, y); y += 5; }
-      const caja = (ALTO - M - 30) / 2 - 10, im = imgs[i];
-      const s = Math.min(W / im.w, caja / im.h), w = im.w * s, h = im.h * s;
-      pdf.addImage(im.dataUrl, 'JPEG', M + (W - w) / 2, y, w, h);
-      y += h + 2; fuente(8, false); pdf.text('Foto ' + (i + 1), M, y + 2); y += 8;
-    }
-    const n = pdf.getNumberOfPages();
-    for (let i = 1; i <= n; i++) {
-      pdf.setPage(i); fuente(7.5, false); pdf.setTextColor(110);
-      pdf.text('Parte de obra ' + PU.fDia(d.fecha) + ' · generado el ' + PU.fFechaHora(Date.now()) + ' por ' + lat(yo.fullName) + ' · página ' + i + ' de ' + n, M, 297 - 8);
-      pdf.setTextColor(0);
-    }
-    return pdf.output('blob');
-  }
-
   async function guardarParte() {
     const msg = (c, t) => { $('msgP').innerHTML = aviso(c, t); $('msgP').scrollIntoView({ behavior: 'smooth', block: 'center' }); };
     const idObra = $('obra').value;
@@ -553,7 +442,7 @@
     });
     const nombreObra = $('obra').options[$('obra').selectedIndex].text;
     const d = {
-      v: 1, fecha: $('fecha').value, obra: nombreObra, idCard: idObra,
+      v: 1, fecha: $('fecha').value, obra: nombreObra, idCard: idObra, empresa: aj.empresa || '', cif: aj.cif || '',
       resp: $('resp').value.trim(), clima: $('clima').value, personal,
       trabajos: $('trabajos').value.trim(), materiales: $('materiales').value.trim(), medios: $('medios').value.trim(),
       incidencias: $('incidencias').value.trim(), observaciones: $('observaciones').value.trim(), fotos: fotos.length || 0
@@ -564,21 +453,22 @@
       const ids = [], imgs = [], fDia = PU.fDia(d.fecha).replace(/\//g, '-');
       for (let i = 0; i < fotos.length; i++) {
         msg('info', 'Subiendo foto ' + (i + 1) + ' de ' + fotos.length + '…');
-        const c = await comprimir(fotos[i]);
+        const c = await PU.comprimir(fotos[i]);
         const nombre = 'Parte ' + fDia + ' - foto ' + (i + 1) + '.jpg';
         const fd = new FormData();
         fd.append('file', c.blob, nombre); fd.append('name', nombre);
         const at = await api('POST', 'cards/' + idObra + '/attachments', null, fd);
         if (at && at.id) ids.push(at.id);
-        if (c.w) imgs.push({ dataUrl: await aDataUrl(c.blob), w: c.w, h: c.h });
+        if (c.w) imgs.push({ dataUrl: await PU.aDataUrl(c.blob), w: c.w, h: c.h });
       }
       if (ids.length) d.fotosIds = ids;
       // PDF con las fotos dentro, adjunto a la tarjeta (si falla, el parte se guarda igual)
       let pdfBlob = null, avisoPdf = '';
       try {
         msg('info', 'Creando el PDF del parte…');
-        pdfBlob = await pdfParte(d, imgs);
-        const nombrePdf = 'Parte de obra ' + fDia + '.pdf';
+        pdfBlob = await PU.pdfParte(d, imgs, yo.fullName);
+        const usados = (await api('GET', 'cards/' + idObra + '/attachments', { fields: 'name' })).map(x => x.name);
+        const nombrePdf = PU.nombreLibre('Parte de obra ' + fDia, '.pdf', usados);
         const fd = new FormData();
         fd.append('file', pdfBlob, nombrePdf); fd.append('name', nombrePdf); fd.append('mimeType', 'application/pdf');
         msg('info', 'Adjuntando el PDF a la tarjeta…');
@@ -598,7 +488,7 @@
         '<button class="sec" id="bImp">🖨 Vista para imprimir</button>' +
         '<button class="sec" id="bVerP">📂 Ver los partes de esta obra</button>' +
         '<button class="entrada" id="bNuevo">Hacer otro parte</button></div>' + pie();
-      if (pdfBlob) $('bPdf').onclick = () => verPdf(pdfBlob, 'Parte de obra ' + fDia + '.pdf');
+      if (pdfBlob) $('bPdf').onclick = () => verPdf(pdfBlob, d.pdfNombre || 'Parte de obra ' + fDia + '.pdf');
       $('bImp').onclick = () => verEnApp(imp);
       $('bVerP').onclick = () => { localStorage.setItem('rj_obraVer', idObra); mostrar('partes'); };
       $('bNuevo').onclick = iniciarParte;
@@ -620,7 +510,7 @@
     const v = document.createElement('div');
     v.id = 'visor';
     v.innerHTML = '<div class="barraV"><button id="vVolver">← Volver</button>' +
-      (urlPdf ? '<button id="vPdf">📄 PDF con fotos</button>' : '<button id="vImp">🖨 Imprimir</button>') + '</div>';
+      (urlPdf ? '<button id="vPdf">📎 Fotos y PDF (Trello)</button>' : '<button id="vImp">🖨 Imprimir</button>') + '</div>';
     const fr = document.createElement('iframe');
     fr.src = u.replace('imprimir.html?', 'imprimir.html?v=' + Date.now() + '&');
     v.appendChild(fr);
@@ -691,13 +581,12 @@
             ((p.personal || []).length ? ' · ' + p.personal.length + ' pers.' + (horas ? ' · ' + String(horas).replace('.', ',') + ' h' : '') : '') +
             (p.fotos ? ' · 📷 ' + p.fotos : '') + '</div>' +
           '<div class="txt">' + PU.esc((p.trabajos || '').slice(0, 160)) + ((p.trabajos || '').length > 160 ? '…' : '') + '</div>' +
-          '<div class="acc">' + (p.pdfId && p.idCard ? '<button class="sec bP">📄 PDF</button>' : '') + '<button class="sec bV">🖨 Ver</button>' +
-          (p.idCard ? '<button class="sec bT">Abrir en Trello</button>' : '') + '</div>';
-        if (p.pdfId && p.idCard) div.querySelector('.bP').onclick = () => abrirImpresion(PU.urlPdf(p));
+          '<div class="acc"><button class="sec bV">🖨 Ver parte</button>' +
+          (p.idCard ? '<button class="sec bT">' + (p.pdfId ? '📎 PDF y fotos (Trello)' : '📎 Abrir en Trello') + '</button>' : '') + '</div>';
         div.querySelector('.bV').onclick = () => {
           const d = Object.assign({}, p, { empresa: aj.empresa, cif: aj.cif });
           delete d._autor; delete d._cuando;
-          verEnApp(PU.url('imprimir.html') + '#p=' + PU.aB64(d), p.pdfId && p.idCard && p.fotos ? PU.urlPdf(p) : null);
+          verEnApp(PU.url('imprimir.html') + '#p=' + PU.aB64(d), p.idCard && p.fotos ? 'https://trello.com/c/' + p.idCard : null);
         };
         if (p.idCard) div.querySelector('.bT').onclick = () => abrirImpresion('https://trello.com/c/' + p.idCard);
         cont.appendChild(div);
