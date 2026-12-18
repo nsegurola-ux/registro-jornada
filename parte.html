@@ -32,15 +32,7 @@
     } catch (e) { app.innerHTML = ''; PU.errorEn(app, e, t, iniciar); }
   }
 
-  function leerPartes(acc) {
-    const out = [];
-    for (const a of acc) {
-      const m = PU.RE_P.exec((a.data && a.data.text) || '');
-      if (!m) continue;
-      try { const p = PU.deB64(m[1]); p._autor = a.memberCreator ? a.memberCreator.fullName : ''; p._cuando = Date.parse(a.date); out.push(p); } catch (e) { /* parte ilegible */ }
-    }
-    return out.sort((x, y) => y.fecha.localeCompare(x.fecha) || y._cuando - x._cuando);
-  }
+  const leerPartes = PU.leerPartes;
 
   function pintar() {
     app.innerHTML =
@@ -137,27 +129,13 @@
     };
   }
 
-  function textoComentario(d) {
-    const tot = d.personal.reduce((s, p) => s + (p.h || 0), 0);
-    const l = ['📋 **PARTE DE OBRA — ' + PU.fDia(d.fecha) + '**'];
-    if (d.resp) l.push('**Responsable:** ' + d.resp);
-    if (d.clima) l.push('**Tiempo:** ' + d.clima);
-    if (d.personal.length) l.push('**Personal (' + d.personal.length + ', ' + tot.toFixed(2).replace('.', ',') + ' h):** ' +
-      d.personal.map(p => p.n + (p.e ? ' ' + p.e + '–' + (p.s || '?') : '') + (p.h != null ? ' (' + String(p.h).replace('.', ',') + ' h)' : '')).join('; '));
-    const sec = [['Trabajos realizados', d.trabajos], ['Materiales', d.materiales], ['Maquinaria y medios', d.medios], ['Incidencias', d.incidencias], ['Observaciones', d.observaciones]];
-    for (const s of sec) if (s[1]) l.push('**' + s[0] + ':** ' + s[1]);
-    const copia = Object.assign({}, d); delete copia.empresa; delete copia.cif;
-    l.push('`parte:v1:' + PU.aB64(copia) + '`');
-    return l.join('\n');
-  }
-
   function msg(clase, texto) { $('msg').innerHTML = '<div class="aviso ' + clase + '">' + PU.esc(texto) + '</div>'; }
 
   async function guardar() {
     const d = datos();
     if (!d.fecha) return msg('error', 'Pon la fecha del parte.');
     if (!d.trabajos) return msg('error', 'Describe los trabajos realizados.');
-    const txt = textoComentario(d);
+    const txt = PU.textoParte(d);
     if (txt.length > 16000) return msg('error', 'El parte es demasiado largo para un comentario de Trello. Acorta los textos.');
     $('bGuardar').disabled = true;
     msg('info', 'Guardando…');
