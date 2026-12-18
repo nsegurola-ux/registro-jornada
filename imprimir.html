@@ -66,6 +66,7 @@
       '<tr><th colspan="4" style="text-align:right">Total horas</th><th class="n">' + tot.toFixed(2).replace('.', ',') + '</th></tr></tbody></table>' +
       sec('Trabajos realizados', p.trabajos) + sec('Materiales empleados', p.materiales) + sec('Maquinaria y medios auxiliares', p.medios) +
       sec('Incidencias / seguridad', p.incidencias) + sec('Observaciones', p.observaciones) +
+      (p.fotos ? '<p><b>Fotos:</b> ' + p.fotos + ' adjunta' + (p.fotos > 1 ? 's' : '') + ' en la tarjeta de la obra en Trello.</p>' : '') +
       '<div class="firmas"><div>Firma del responsable</div><div>Conforme (cliente / dirección facultativa)</div></div>' +
       '</div>';
   }
