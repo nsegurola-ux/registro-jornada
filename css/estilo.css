@@ -1,0 +1,39 @@
+/* Complementa la hoja de estilos de Trello (power-up.min.css) */
+body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; color: #172b4d; margin: 0; padding: 8px 10px; font-size: 14px; }
+h2 { font-size: 16px; margin: 6px 0 10px; }
+h3 { font-size: 14px; margin: 14px 0 6px; }
+label { display: block; font-weight: 600; font-size: 12px; margin: 8px 0 3px; color: #44546f; }
+input[type=text], input[type=date], input[type=datetime-local], input[type=time], input[type=number], select, textarea {
+  width: 100%; box-sizing: border-box; margin: 0 0 4px; }
+textarea { min-height: 60px; resize: vertical; }
+button { margin: 6px 6px 0 0; }
+a.button { display: inline-block; padding: 6px 12px; margin: 6px 6px 0 0; border-radius: 3px; background: rgba(9,30,66,.06); color: #172b4d; text-decoration: none; font-weight: 500; }
+a.button:hover { background: rgba(9,30,66,.13); }
+.suave { color: #626f86; font-size: 12px; }
+.aviso { padding: 8px 10px; border-radius: 4px; margin: 8px 0; font-size: 13px; }
+.aviso.error { background: #ffeceb; color: #ae2e24; }
+.aviso.ok { background: #dcfff1; color: #216e4e; }
+.aviso.info { background: #e9f2ff; color: #0055cc; }
+.aviso.alerta { background: #fff7d6; color: #7f5f01; }
+.estado { padding: 10px; border-radius: 6px; margin: 4px 0 10px; font-size: 14px; }
+.estado.dentro { background: #dcfff1; border-left: 4px solid #22a06b; }
+.estado.fuera { background: #f1f2f4; border-left: 4px solid #8590a2; }
+.grande { font-size: 16px; padding: 10px 16px; width: 100%; }
+.mod-danger { background: #c9372c; color: #fff; }
+.fila { display: flex; gap: 8px; flex-wrap: wrap; align-items: flex-end; }
+.fila > div { flex: 1 1 140px; }
+table { border-collapse: collapse; width: 100%; font-size: 13px; }
+th, td { border-bottom: 1px solid #dcdfe4; padding: 5px 6px; text-align: left; vertical-align: top; }
+th { background: #f1f2f4; font-size: 12px; }
+td.num, th.num { text-align: right; white-space: nowrap; }
+tr.grupo td { background: #e9f2ff; font-weight: 600; }
+.etq { display: inline-block; font-size: 11px; padding: 1px 6px; border-radius: 3px; background: #fff7d6; color: #7f5f01; margin: 1px 2px 1px 0; }
+.etq.rojo { background: #ffeceb; color: #ae2e24; }
+.etq.verde { background: #dcfff1; color: #216e4e; }
+details { margin: 8px 0; }
+summary { cursor: pointer; color: #0c66e4; font-size: 13px; }
+.tarjetas { display: flex; gap: 8px; flex-wrap: wrap; margin: 8px 0; }
+.tarjetas > div { background: #f7f8f9; border: 1px solid #dcdfe4; border-radius: 6px; padding: 8px 10px; min-width: 150px; }
+.tarjetas b { display: block; font-size: 18px; }
+.oculto { display: none !important; }
+input.celda { margin: 0; padding: 3px 4px; font-size: 13px; min-height: 0; height: 28px; }
