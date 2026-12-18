@@ -20,7 +20,6 @@
   async function iniciar() {
     const aj = await PU.ajustes(t);
     const lists = await t.lists('id', 'name');
-    const sel = new Set(aj.listas || []);
     app.innerHTML =
       '<p class="suave">Estos datos salen en la cabecera del registro impreso y de los partes.</p>' +
       '<label>Empresa</label><input type="text" id="empresa" value="' + PU.esc(aj.empresa) + '">' +
@@ -28,16 +27,16 @@
       '<label>Centro de trabajo / dirección</label><input type="text" id="centro" value="' + PU.esc(aj.centro) + '">' +
       '<label style="font-weight:400"><input type="checkbox" id="ubicacion"' + (aj.ubicacion ? ' checked' : '') + '> Pedir ubicación al fichar</label>' +
       '<label>Avisar de «olvido de salida» a partir de (horas)</label><input type="number" id="horas" min="6" max="48" value="' + (aj.horasOlvido || 16) + '">' +
-      '<label>Listas cuyas tarjetas son obras (para elegir obra al fichar desde el tablero)</label>' +
-      '<p class="suave">Si no marcas ninguna, salen todas.</p>' +
-      lists.map(l => '<label style="font-weight:400;margin:2px 0"><input type="checkbox" class="lista" value="' + l.id + '"' + (sel.has(l.id) ? ' checked' : '') + '> ' + PU.esc(l.name) + '</label>').join('') +
+      '<label>Lista donde se crea la tarjeta «⏱ Registro de jornada»</label>' +
+      '<select id="lista">' + lists.map(l => '<option value="' + l.id + '"' + (l.id === aj.idListRegistro ? ' selected' : '') + '>' + PU.esc(l.name) + '</option>').join('') + '</select>' +
+      '<p class="suave">Solo se usa la primera vez, al crearla. Después la tarjeta se puede mover a cualquier lista, pero no se debe archivar ni borrar.</p>' +
       '<button class="mod-primary" id="bGuardar">Guardar</button><div id="msg"></div>';
     $('bGuardar').onclick = async () => {
-      const nuevo = {
+      const nuevo = Object.assign({}, aj, {
         empresa: $('empresa').value.trim().slice(0, 120), cif: $('cif').value.trim().slice(0, 20), centro: $('centro').value.trim().slice(0, 200),
         ubicacion: $('ubicacion').checked, horasOlvido: Math.min(48, Math.max(6, Number($('horas').value) || 16)),
-        listas: Array.from(document.querySelectorAll('.lista:checked')).map(c => c.value)
-      };
+        idListRegistro: $('lista').value, listas: []
+      });
       try { await t.set('board', 'shared', 'ajustes', nuevo); t.closePopup(); }
       catch (e) { $('msg').innerHTML = '<div class="aviso error">' + PU.esc(e.message) + '</div>'; }
     };
