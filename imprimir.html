@@ -1,0 +1,106 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <title>Imprimir — Registro de jornada</title>
+  <style>
+    body { font-family: Arial, Helvetica, sans-serif; color: #111; margin: 0; background: #e8e8e8; font-size: 12px; }
+    .barra { position: sticky; top: 0; background: #172b4d; color: #fff; padding: 10px 16px; display: flex; gap: 10px; align-items: center; }
+    .barra button { font-size: 14px; padding: 6px 14px; cursor: pointer; }
+    .hoja { background: #fff; width: 190mm; min-height: 270mm; margin: 12px auto; padding: 12mm; box-sizing: border-box; box-shadow: 0 1px 4px rgba(0,0,0,.2); }
+    h1 { font-size: 17px; margin: 0 0 4px; text-transform: uppercase; letter-spacing: .5px; }
+    .cab { display: flex; justify-content: space-between; border-bottom: 2px solid #111; padding-bottom: 6px; margin-bottom: 10px; }
+    .cab .der { text-align: right; }
+    table { width: 100%; border-collapse: collapse; margin: 6px 0 10px; }
+    th, td { border: 1px solid #888; padding: 4px 5px; text-align: left; vertical-align: top; }
+    th { background: #eee; font-size: 11px; }
+    td.n { text-align: right; white-space: nowrap; }
+    .sec { margin: 8px 0; }
+    .sec b { display: block; font-size: 11px; text-transform: uppercase; color: #444; margin-bottom: 2px; }
+    .sec div { border: 1px solid #bbb; min-height: 28px; padding: 5px; white-space: pre-wrap; }
+    .firmas { display: flex; gap: 20px; margin-top: 26px; }
+    .firmas div { flex: 1; border-top: 1px solid #111; padding-top: 4px; font-size: 11px; height: 60px; }
+    .pie { font-size: 9.5px; color: #555; margin-top: 12px; }
+    .av { font-size: 10px; color: #8a5a00; }
+    @media print {
+      body { background: #fff; }
+      .barra { display: none; }
+      .hoja { box-shadow: none; margin: 0; width: auto; min-height: 0; padding: 0; page-break-after: always; }
+      .hoja:last-child { page-break-after: auto; }
+      @page { size: A4; margin: 12mm; }
+    }
+  </style>
+</head>
+<body>
+<div class="barra"><button onclick="window.print()">🖨 Imprimir / Guardar como PDF</button><span id="extra"></span></div>
+<div id="doc"></div>
+<script src="js/comun.js"></script>
+<script>
+(function () {
+  'use strict';
+  const doc = document.getElementById('doc');
+  const e = PU.esc;
+  const h = location.hash.slice(1);
+  const tipo = h.slice(0, 2);
+  let d;
+  try { d = PU.deB64(h.slice(2)); } catch (err) { doc.innerHTML = '<div class="hoja">No hay datos que imprimir. Abre esta página desde Trello.</div>'; return; }
+
+  if (tipo === 'p=') parte(d);
+  else if (tipo === 'r=') registro(d);
+
+  function cabecera(titulo, derecha) {
+    return '<div class="cab"><div><h1>' + e(titulo) + '</h1>' + (d.empresa ? '<b>' + e(d.empresa) + '</b>' : '') +
+      (d.cif ? ' · CIF ' + e(d.cif) : '') + (d.centro ? '<br>' + e(d.centro) : '') + '</div><div class="der">' + derecha + '</div></div>';
+  }
+
+  function parte(p) {
+    document.title = 'Parte de obra ' + PU.fDia(p.fecha) + ' - ' + p.obra;
+    const tot = (p.personal || []).reduce((s, x) => s + (x.h || 0), 0);
+    const sec = (t, v) => '<div class="sec"><b>' + t + '</b><div>' + e(v || '') + '</div></div>';
+    doc.innerHTML = '<div class="hoja">' +
+      cabecera('Parte de obra', 'Fecha: <b>' + PU.fDia(p.fecha) + '</b>' + (p.clima ? '<br>Tiempo: ' + e(p.clima) : '')) +
+      '<p><b>Obra:</b> ' + e(p.obra) + '<br><b>Responsable:</b> ' + e(p.resp || '') + '</p>' +
+      '<table><thead><tr><th>Nombre</th><th>Empresa</th><th>Entrada</th><th>Salida</th><th>Horas</th></tr></thead><tbody>' +
+      (p.personal || []).map(x => '<tr><td>' + e(x.n) + '</td><td>' + e(x.emp || '') + '</td><td>' + e(x.e || '') + '</td><td>' + e(x.s || '') +
+        '</td><td class="n">' + (x.h != null ? x.h.toFixed(2).replace('.', ',') : '') + '</td></tr>').join('') +
+      '<tr><th colspan="4" style="text-align:right">Total horas</th><th class="n">' + tot.toFixed(2).replace('.', ',') + '</th></tr></tbody></table>' +
+      sec('Trabajos realizados', p.trabajos) + sec('Materiales empleados', p.materiales) + sec('Maquinaria y medios auxiliares', p.medios) +
+      sec('Incidencias / seguridad', p.incidencias) + sec('Observaciones', p.observaciones) +
+      '<div class="firmas"><div>Firma del responsable</div><div>Conforme (cliente / dirección facultativa)</div></div>' +
+      '</div>';
+  }
+
+  function registro(r) {
+    document.title = 'Registro de jornada ' + PU.fDia(r.desde) + ' a ' + PU.fDia(r.hasta);
+    let html = '';
+    for (const tr of r.trab) {
+      let total = 0;
+      const filas = tr.f.map(x => {
+        if (x[3]) total += x[3];
+        return '<tr><td>' + PU.fFecha(x[0]) + '</td><td>' + (x[1] ? PU.fHora(x[1]) : '—') + '</td><td>' + (x[2] ? PU.fHora(x[2]) + (PU.dia(x[2]) !== PU.dia(x[0]) ? ' (' + PU.fFecha(x[2]) + ')' : '') : '—') +
+          '</td><td class="n">' + (x[3] != null ? PU.fDur(x[3]) : '—') + '</td><td>' + e(x[4]) + (x[5] ? '<div class="av">' + e(x[5]) + '</div>' : '') + '</td></tr>';
+      }).join('');
+      html += '<div class="hoja">' +
+        cabecera('Registro diario de jornada', 'Periodo: <b>' + PU.fDia(r.desde) + ' – ' + PU.fDia(r.hasta) + '</b>') +
+        '<p><b>Trabajador/a:</b> ' + e(tr.n) + '</p>' +
+        '<table><thead><tr><th>Fecha</th><th>Hora de inicio</th><th>Hora de fin</th><th>Duración</th><th>Obra / observaciones</th></tr></thead><tbody>' + filas +
+        '<tr><th colspan="3" style="text-align:right">Total del periodo</th><th class="n">' + PU.fDur(total) + '</th><th></th></tr></tbody></table>' +
+        '<div class="firmas"><div>Firma de la empresa</div><div>Firma del trabajador/a</div></div>' +
+        '<p class="pie">Registro de jornada conforme al art. 34.9 del Estatuto de los Trabajadores. Horas tomadas del registro electrónico en Trello ' +
+        '(fecha y autor asignados por el servidor). Los tramos con hora declarada o registrados por otra persona se indican en observaciones. ' +
+        'La empresa debe conservar estos registros durante cuatro años.</p></div>';
+    }
+    doc.innerHTML = html || '<div class="hoja">Sin datos.</div>';
+    const b = document.createElement('button');
+    b.textContent = '⬇ Descargar CSV';
+    b.onclick = () => {
+      const f = [['Trabajador', 'Fecha', 'Hora entrada', 'Hora salida', 'Horas (decimal)', 'Obra', 'Avisos']];
+      for (const tr of r.trab) for (const x of tr.f) f.push([tr.n, PU.fFecha(x[0]), x[1] ? PU.fFechaHora(x[1]) : '', x[2] ? PU.fFechaHora(x[2]) : '', x[3] != null ? PU.hDec(x[3]) : '', x[4], x[5]]);
+      PU.descargar('registro_jornada_' + r.desde + '_' + r.hasta + '.csv', PU.csv(f));
+    };
+    document.getElementById('extra').appendChild(b);
+  }
+})();
+</script>
+</body>
+</html>
