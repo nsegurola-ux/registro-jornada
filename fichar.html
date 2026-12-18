@@ -1,0 +1,114 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <link rel="stylesheet" href="https://p.trello.services/power-up.min.css">
+  <link rel="stylesheet" href="css/estilo.css">
+  <script src="https://p.trello.services/power-up.min.js"></script>
+</head>
+<body>
+<div id="app"><p class="suave">Cargando…</p></div>
+<script src="js/comun.js"></script>
+<script>
+(function () {
+  'use strict';
+  const t = PU.iframe();
+  const app = document.getElementById('app');
+  const $ = id => document.getElementById(id);
+  const ajusta = () => t.sizeTo(document.body).catch(() => {});
+  let ctx, yo, aj, estado, grupos;
+
+  async function iniciar() {
+    app.innerHTML = '<p class="suave">Cargando…</p>';
+    try {
+      ctx = t.getContext();
+      yo = await t.member('id', 'fullName');
+      aj = await PU.ajustes(t);
+      if (!(await PU.autorizado(t))) return PU.pintarAutorizar(t, app, iniciar);
+      estado = await PU.miEstado(t, ctx.board, yo.id, aj.horasOlvido);
+      const ab = await t.get('member', 'private', 'abierto');
+      await PU.guardarCache(t, yo.id, yo.fullName, estado, ab && ab.c);
+      if (!ctx.card) grupos = await PU.obras(t, aj);
+      pintar();
+    } catch (e) { app.innerHTML = ''; PU.errorEn(app, e, t, iniciar); }
+  }
+
+  function pintar() {
+    let h = '';
+    const aqui = ctx.card;
+    if (estado) {
+      h += '<div class="estado dentro">🟢 <b>Estás dentro</b> desde las <b>' + PU.fHora(estado.t) + '</b>' +
+        (PU.dia(estado.t) !== PU.dia(Date.now()) ? ' del ' + PU.fFecha(estado.t) : '') +
+        '<br>Obra: <b>' + PU.esc(estado.obra) + '</b><br><span class="suave">Llevas ' + PU.fDur(Date.now() - estado.t) + '</span></div>';
+      if (estado.olvido) h += '<div class="aviso alerta">Parece que olvidaste fichar la salida. Usa «¿Olvidaste fichar?» para poner la hora real.</div>';
+      h += '<button class="mod-danger grande" id="bSalida">Fichar SALIDA</button>';
+      if (aqui && aqui !== estado.idCard) h += '<button class="grande" id="bCambio">Cambiar a esta obra (salida + entrada)</button>';
+    } else {
+      h += '<div class="estado fuera">⚪ <b>Ahora no estás fichado</b></div>';
+      if (!aqui) {
+        if (!grupos.length) h += '<div class="aviso alerta">No hay obras disponibles. Revisa las listas elegidas en Ajustes.</div>';
+        h += '<label>Obra</label><select id="obra">' + PU.opcionesObras(grupos) + '</select>';
+      }
+      h += '<button class="mod-primary grande" id="bEntrada">Fichar ENTRADA</button>';
+    }
+    h += '<label>Nota (opcional)</label><input type="text" id="nota" maxlength="200" placeholder="Ej.: llego tarde por material">';
+    if (aj.ubicacion) h += '<label style="font-weight:400"><input type="checkbox" id="ubi" checked> Añadir mi ubicación</label>';
+    h += '<details id="olv"><summary>¿Olvidaste fichar? Poner otra hora</summary>' +
+      '<label>Hora real</label><input type="datetime-local" id="horaReal" value="' + PU.aInputLocal(Date.now()) + '">' +
+      '<p class="suave">Quedará marcado como hora declarada. La nota es obligatoria (motivo).</p></details>';
+    h += '<div id="msg"></div>';
+    app.innerHTML = h;
+    $('olv').addEventListener('toggle', ajusta);
+    if ($('bSalida')) $('bSalida').onclick = () => fichar('S');
+    if ($('bEntrada')) $('bEntrada').onclick = () => fichar('E');
+    if ($('bCambio')) $('bCambio').onclick = () => fichar('C');
+    ajusta();
+  }
+
+  function msg(clase, texto) { $('msg').innerHTML = '<div class="aviso ' + clase + '">' + PU.esc(texto) + '</div>'; ajusta(); }
+
+  async function fichar(accion) {
+    const nota = $('nota').value.trim();
+    const manual = $('olv').open;
+    let hora = Date.now();
+    if (manual) {
+      hora = new Date($('horaReal').value).getTime();
+      if (!hora) return msg('error', 'Indica la hora real.');
+      if (hora > Date.now() + 60000) return msg('error', 'La hora no puede ser futura.');
+      if (!nota) return msg('error', 'Escribe el motivo en la nota.');
+      if (accion === 'S' && hora <= estado.t) return msg('error', 'La salida debe ser posterior a la entrada (' + PU.fFechaHora(estado.t) + ').');
+      if (accion === 'C') return msg('error', 'Para cambiar de obra con otra hora, ficha primero la salida y luego la entrada.');
+    }
+    document.querySelectorAll('button').forEach(b => b.disabled = true);
+    msg('info', 'Registrando…');
+    try {
+      const ubic = aj.ubicacion && $('ubi') && $('ubi').checked ? await PU.ubicacion() : null;
+      const base = { hora, declarada: manual, ubic, nota };
+      const anterior = estado && estado.idCard;
+      if (accion === 'S' || accion === 'C') {
+        await PU.comentar(t, estado.idCard, PU.textoFichaje(Object.assign({ tipo: 'S' }, base)));
+      }
+      let nuevo = null;
+      if (accion === 'E' || accion === 'C') {
+        const idCard = ctx.card || $('obra').value;
+        if (!idCard) throw new Error('Elige una obra.');
+        const r = await PU.comentar(t, idCard, PU.textoFichaje(Object.assign({ tipo: 'E' }, base, accion === 'C' ? { nota: '' } : {})));
+        nuevo = { idCard, obra: (r.data && r.data.card && r.data.card.name) || '', t: hora };
+      }
+      await PU.guardarCache(t, yo.id, yo.fullName, nuevo, anterior);
+      const txt = accion === 'S' ? 'Salida registrada a las ' + PU.fHora(hora) : 'Entrada registrada a las ' + PU.fHora(hora);
+      await t.alert({ message: '✔ ' + txt, display: 'success', duration: 6 });
+      t.closePopup();
+    } catch (e) {
+      document.querySelectorAll('button').forEach(b => b.disabled = false);
+      $('msg').innerHTML = '';
+      if (e.sinAuth) return PU.pintarAutorizar(t, app, iniciar, e.message);
+      msg('error', 'No se pudo registrar: ' + e.message);
+    }
+  }
+
+  t.render(() => { if (!ctx) iniciar(); });
+})();
+</script>
+</body>
+</html>
