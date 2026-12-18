@@ -34,16 +34,38 @@
 <body>
 <div class="barra"><button onclick="window.print()">🖨 Imprimir / Guardar como PDF</button><span id="extra"></span></div>
 <div id="doc"></div>
+<script src="https://p.trellocdn.com/power-up.min.js"></script>
 <script src="js/comun.js"></script>
 <script>
 (function () {
   'use strict';
   const doc = document.getElementById('doc');
   const e = PU.esc;
-  const h = location.hash.slice(1);
+  // Los datos llegan en el enlace (#p=… o #r=…) o, si se abre dentro de Trello, como argumento de la ventana
+  let h = location.hash.slice(1);
+  let enTrello = null;
+  if (!/^[pr]=/.test(h) && window.TrelloPowerUp) {
+    try {
+      enTrello = PU.iframe();
+      const a = enTrello.arg('datos');
+      if (a) h = a;
+    } catch (err) { enTrello = null; }
+  }
   const tipo = h.slice(0, 2);
   let d;
   try { d = PU.deB64(h.slice(2)); } catch (err) { doc.innerHTML = '<div class="hoja">No hay datos que imprimir. Abre esta página desde Trello.</div>'; return; }
+
+  if (enTrello) {
+    // Dentro de Trello: botón para abrirlo aparte (más cómodo para guardar como PDF) y para cerrar
+    const extra = document.getElementById('extra');
+    const abrir = document.createElement('button');
+    abrir.textContent = '↗ Abrir en pestaña nueva';
+    abrir.onclick = () => window.open(PU.url('imprimir.html') + '#' + h, '_blank');
+    const cerrar = document.createElement('button');
+    cerrar.textContent = '✕ Cerrar';
+    cerrar.onclick = () => enTrello.closeModal();
+    extra.appendChild(abrir); extra.appendChild(cerrar);
+  }
 
   if (tipo === 'p=') parte(d);
   else if (tipo === 'r=') registro(d);
