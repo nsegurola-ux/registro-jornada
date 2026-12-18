@@ -30,7 +30,18 @@
       '<label>Lista donde se crea la tarjeta «⏱ Registro de jornada»</label>' +
       '<select id="lista">' + lists.map(l => '<option value="' + l.id + '"' + (l.id === aj.idListRegistro ? ' selected' : '') + '>' + PU.esc(l.name) + '</option>').join('') + '</select>' +
       '<p class="suave">Solo se usa la primera vez, al crearla. Después la tarjeta se puede mover a cualquier lista, pero no se debe archivar ni borrar.</p>' +
-      '<button class="mod-primary" id="bGuardar">Guardar</button><div id="msg"></div>';
+      '<button class="mod-primary" id="bGuardar">Guardar</button><div id="msg"></div>' +
+      '<h3>📱 Fichar desde el móvil</h3>' +
+      '<p class="suave">La app de Trello del móvil no muestra los botones del Power-Up. Envía este enlace a cada trabajador (WhatsApp, correo…). ' +
+      'Lo abre en el móvil, pulsa «Conectar con Trello» una vez y lo añade a la pantalla de inicio.</p>' +
+      '<input type="text" id="enlace" readonly value="' + PU.esc(PU.url('movil.html', { tablero: t.getContext().board })) + '">' +
+      '<button id="bCopiar">Copiar enlace</button>';
+    $('bCopiar').onclick = () => {
+      $('enlace').select();
+      const hecho = () => { $('bCopiar').textContent = '✔ Copiado'; };
+      if (navigator.clipboard) navigator.clipboard.writeText($('enlace').value).then(hecho, () => { document.execCommand('copy'); hecho(); });
+      else { document.execCommand('copy'); hecho(); }
+    };
     $('bGuardar').onclick = async () => {
       const nuevo = Object.assign({}, aj, {
         empresa: $('empresa').value.trim().slice(0, 120), cif: $('cif').value.trim().slice(0, 20), centro: $('centro').value.trim().slice(0, 200),
