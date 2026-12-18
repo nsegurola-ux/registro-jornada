@@ -45,7 +45,7 @@
           '<br><span class="suave">' + PU.esc(p.resp || p._autor || '') + '</span></td>' +
           '<td>' + PU.esc((p.trabajos || '').slice(0, 90)) + ((p.trabajos || '').length > 90 ? '…' : '') +
           (p.fotos ? ' <span class="suave">· 📷 ' + p.fotos + '</span>' : '') + '</td>' +
-          '<td class="acc">' + (p.pdfId ? '<button data-pdf="' + i + '">📄 PDF' + (p.fotos ? ' con fotos' : '') + '</button> ' : '') +
+          '<td class="acc">' + (p.pdfId || p.driveUrl ? '<button data-pdf="' + i + '">📄 PDF' + (p.fotos ? ' con fotos' : '') + '</button> ' : '') +
           '<button data-i="' + i + '">🖨 Ver / imprimir</button></td></tr>').join('') + '</tbody></table>';
         if (partes.length > MAX) h += '<a href="#" id="mas">' + (todos ? 'Ver solo los últimos ' + MAX : 'Ver los ' + partes.length + ' partes') + '</a><br>';
         app._partes = lista;
@@ -59,7 +59,7 @@
         t.modal({ title: 'Parte de obra ' + PU.fDia(d.fecha) + ' — ' + d.obra, url: PU.url('imprimir.html'), args: { datos: 'p=' + PU.aB64(d) }, fullscreen: true });
       });
       app.querySelectorAll('button[data-pdf]').forEach(b => b.onclick = () => {
-        const w = window.open(PU.urlPdf(app._partes[Number(b.dataset.pdf)]), '_blank');
+        const pp = app._partes[Number(b.dataset.pdf)]; const w = window.open(pp.driveUrl || PU.urlPdf(pp), '_blank');
         if (!w) t.alert({ message: 'Abre el PDF desde «Adjuntos» de esta tarjeta.', duration: 6 });
       });
       if (document.getElementById('mas')) document.getElementById('mas').onclick = ev => { ev.preventDefault(); todos = !todos; cargando = false; cargar(); };
