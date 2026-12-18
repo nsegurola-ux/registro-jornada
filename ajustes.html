@@ -30,9 +30,12 @@
       '<label>Lista donde se crea la tarjeta «⏱ Registro de jornada»</label>' +
       '<select id="lista">' + lists.map(l => '<option value="' + l.id + '"' + (l.id === aj.idListRegistro ? ' selected' : '') + '>' + PU.esc(l.name) + '</option>').join('') + '</select>' +
       '<p class="suave">Solo se usa la primera vez, al crearla. Después la tarjeta se puede mover a cualquier lista, pero no se debe archivar ni borrar.</p>' +
+      '<label>Listas cuyas tarjetas son obras (para elegir la obra del parte en el móvil)</label>' +
+      '<p class="suave">Si no marcas ninguna, salen todas.</p>' +
+      lists.map(l => '<label style="font-weight:400;margin:2px 0"><input type="checkbox" class="lst" value="' + l.id + '"' + ((aj.listas || []).indexOf(l.id) >= 0 ? ' checked' : '') + '> ' + PU.esc(l.name) + '</label>').join('') +
       '<button class="mod-primary" id="bGuardar">Guardar</button><div id="msg"></div>' +
-      '<h3>📱 Fichar desde el móvil</h3>' +
-      '<p class="suave">La app de Trello del móvil no muestra los botones del Power-Up. Envía este enlace a cada trabajador (WhatsApp, correo…). ' +
+      '<h3>📱 Fichar y partes desde el móvil</h3>' +
+      '<p class="suave">La app de Trello del móvil no muestra los botones del Power-Up. Envía este enlace a cada trabajador (WhatsApp, correo…): sirve para fichar y para hacer partes de obra con fotos. ' +
       'Lo abre en el móvil, pulsa «Conectar con Trello» una vez y lo añade a la pantalla de inicio.</p>' +
       '<input type="text" id="enlace" readonly value="' + PU.esc(PU.url('movil.html', { tablero: t.getContext().board })) + '">' +
       '<button id="bCopiar">Copiar enlace</button>';
@@ -46,7 +49,8 @@
       const nuevo = Object.assign({}, aj, {
         empresa: $('empresa').value.trim().slice(0, 120), cif: $('cif').value.trim().slice(0, 20), centro: $('centro').value.trim().slice(0, 200),
         ubicacion: $('ubicacion').checked, horasOlvido: Math.min(48, Math.max(6, Number($('horas').value) || 16)),
-        idListRegistro: $('lista').value, listas: []
+        idListRegistro: $('lista').value,
+        listas: Array.from(document.querySelectorAll('.lst:checked')).map(c => c.value)
       });
       try { await t.set('board', 'shared', 'ajustes', nuevo); t.closePopup(); }
       catch (e) { $('msg').innerHTML = '<div class="aviso error">' + PU.esc(e.message) + '</div>'; }
