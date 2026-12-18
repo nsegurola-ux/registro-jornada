@@ -1,78 +1,51 @@
-/* Conector del Power-Up: declara botones, insignias y secciones en Trello */
+/* Conector del Power-Up: declara botones y secciones en Trello
+   - Tablero: «Fichar» (jornada, sin obra) y «Registro de jornada»
+   - Tarjeta de obra: «Parte de obra» y sección con los partes de esa obra */
 (function () {
   'use strict';
-  const H = PU.H;
 
   function popupFichar(t, ev) {
-    return t.popup({ title: 'Fichaje', url: PU.url('fichar.html'), height: 360, mouseEvent: ev });
+    return t.popup({ title: 'Fichar jornada', url: PU.url('fichar.html'), height: 300, mouseEvent: ev });
   }
-
-  async function presentesVivos(t) {
-    const aj = await PU.ajustes(t);
-    const p = await t.get('card', 'shared', 'presentes', {});
-    const lim = Date.now() - (aj.horasOlvido || 16) * H;
-    return Object.keys(p).map(k => p[k]).filter(x => x && x.t > lim);
+  function modalParte(t) {
+    return t.modal({ title: 'Parte de obra', url: PU.url('parte.html'), fullscreen: false, height: 720 });
   }
+  const esRegistro = nombre => (nombre || '').indexOf('⏱ Registro de jornada') === 0;
 
   TrelloPowerUp.initialize({
-    'board-buttons': function () {
+    'board-buttons': async function (t) {
+      let texto = '⏱ Fichar';
+      try {
+        const ab = await t.get('member', 'private', 'abierto');
+        if (ab && ab.t) texto = '⏱ Fichar · dentro desde ' + PU.fHora(ab.t);
+      } catch (e) { /* sin caché */ }
       return [
+        { icon: { dark: PU.icono('reloj-blanco'), light: PU.icono('reloj') }, text: texto, callback: t2 => popupFichar(t2) },
         {
-          icon: { dark: PU.icono('reloj-blanco'), light: PU.icono('reloj') },
-          text: 'Fichar',
-          callback: t => popupFichar(t)
-        },
-        {
-          icon: { dark: PU.icono('tabla-blanco'), light: PU.icono('tabla') },
-          text: 'Registro de jornada',
-          callback: t => t.modal({ title: 'Registro de jornada', url: PU.url('registro.html'), fullscreen: true })
+          icon: { dark: PU.icono('tabla-blanco'), light: PU.icono('tabla') }, text: 'Registro de jornada',
+          callback: t2 => t2.modal({ title: 'Registro de jornada', url: PU.url('registro.html'), fullscreen: true })
         }
       ];
     },
 
     'card-buttons': async function (t) {
-      let texto = 'Fichar entrada';
-      try {
-        const ab = await t.get('member', 'private', 'abierto');
-        const card = t.getContext().card;
-        if (ab && ab.c === card) texto = 'Fichar salida';
-        else if (ab) texto = 'Fichar (estás en otra obra)';
-      } catch (e) { /* sin caché */ }
-      return [
-        { icon: PU.icono('reloj'), text: texto, callback: t2 => popupFichar(t2) },
-        {
-          icon: PU.icono('parte'), text: 'Parte de obra',
-          callback: t2 => t2.modal({ title: 'Parte de obra', url: PU.url('parte.html'), fullscreen: false, height: 720 })
-        }
-      ];
+      const c = await t.card('name');
+      if (esRegistro(c.name)) return [{ icon: PU.icono('reloj'), text: 'Fichar', callback: t2 => popupFichar(t2) }];
+      return [{ icon: PU.icono('parte'), text: 'Parte de obra', callback: modalParte }];
     },
 
-    'card-badges': async function (t) {
-      const p = await presentesVivos(t);
-      if (!p.length) return [];
-      return [{ icon: PU.icono('casco'), text: String(p.length), color: 'green', title: 'Trabajando ahora: ' + p.map(x => x.n).join(', ') }];
-    },
-
-    'card-detail-badges': async function (t) {
-      const p = await presentesVivos(t);
-      if (!p.length) return [];
-      return [{
-        title: 'En obra ahora', color: 'green',
-        text: p.map(x => x.n + ' (' + PU.fHora(x.t) + ')').join(', '),
-        callback: t2 => popupFichar(t2)
-      }];
-    },
-
-    'card-back-section': function (t) {
+    'card-back-section': async function (t) {
+      const c = await t.card('name');
+      if (esRegistro(c.name)) return null;
       return {
-        title: 'Jornada y partes de obra',
-        icon: PU.icono('reloj'),
-        content: { type: 'iframe', url: t.signUrl(PU.url('seccion.html')), height: 140 }
+        title: 'Partes de obra',
+        icon: PU.icono('parte'),
+        content: { type: 'iframe', url: t.signUrl(PU.url('seccion.html')), height: 110 }
       };
     },
 
     'show-settings': function (t) {
-      return t.popup({ title: 'Ajustes del registro de jornada', url: PU.url('ajustes.html'), height: 520 });
+      return t.popup({ title: 'Ajustes del registro de jornada', url: PU.url('ajustes.html'), height: 460 });
     },
 
     'authorization-status': function (t) {
