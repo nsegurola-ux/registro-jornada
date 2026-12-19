@@ -23,6 +23,11 @@
     .firmas div { flex: 1; border-top: 1px solid #111; padding-top: 4px; font-size: 11px; height: 60px; }
     .pie { font-size: 9.5px; color: #555; margin-top: 12px; }
     .av { font-size: 10px; color: #8a5a00; }
+    .fotos { margin-top: 14px; }
+    .fotos > b { display: block; font-size: 11px; text-transform: uppercase; color: #444; margin-bottom: 4px; }
+    .fotos figure { margin: 0 0 10px; break-inside: avoid; page-break-inside: avoid; }
+    .fotos img { display: block; max-width: 100%; max-height: 120mm; margin: 0 auto; }
+    .fotos figcaption { font-size: 10px; color: #555; }
     @media screen and (max-width: 760px) {
       .hoja { width: auto; min-height: 0; margin: 8px; padding: 14px; }
       .barra { flex-wrap: wrap; gap: 8px; padding: 8px; }
@@ -60,6 +65,10 @@
     } catch (err) { enTrello = null; }
   }
   const tipo = h.slice(0, 2);
+  // Fotos reducidas que viajan en el mismo enlace, tras «&f=»
+  const corte = h.indexOf('&f=');
+  const fotos = corte > 0 ? PU.leerFotosEnlace(h.slice(corte + 3)) : [];
+  if (corte > 0) h = h.slice(0, corte);
   let d;
   try { d = PU.deB64(h.slice(2)); } catch (err) { doc.innerHTML = '<div class="hoja">No hay datos que imprimir. Abre esta página desde Trello.</div>'; return; }
 
@@ -78,20 +87,53 @@
   if (!enTrello && window.top !== window) {
     // Dentro del visor de la app del móvil: la app ya pone su barra con «Volver» e «Imprimir»
     document.querySelector('.barra').style.display = 'none';
-  } else if (!enTrello) {
-    // Fuera de Trello (p. ej. desde la lista de partes en la app de Trello del móvil): botón para volver.
-    // El navegador interno de la app de Trello a veces no deja ir atrás ni cerrar: si al poco seguimos aquí,
-    // abrimos la tarjeta de la obra, y la app de Trello la muestra.
+  } else if (!enTrello && (history.length > 1 || window.opener)) {
+    // Fuera de Trello, si hay a dónde volver. (Abierto desde los adjuntos de la app de Trello no lo hay:
+    // allí se vuelve con «Hecho» / ✕ de arriba, y se avisa abajo.)
     const volver = document.createElement('button');
     volver.textContent = '← Volver';
-    volver.onclick = () => {
-      const destino = (d && d.idCard) ? 'https://trello.com/c/' + d.idCard : PU.url('movil.html');
-      if (history.length > 1) history.back();
-      setTimeout(() => { try { window.close(); } catch (err) {} }, 350);
-      setTimeout(() => { location.href = destino; }, 700);
-    };
+    volver.onclick = () => { if (history.length > 1) history.back(); else window.close(); };
     const barra = document.querySelector('.barra');
     barra.insertBefore(volver, barra.firstChild);
+  }
+
+  // Parte con fotos: botón para el PDF con las fotos (compartir / guardar en Archivos / ver).
+  // El PDF se prepara nada más abrir, para que al pulsar se pueda compartir al momento (el iPhone lo exige).
+  if (tipo === 'p=' && !enTrello) {
+    const barra = document.querySelector('.barra');
+    const bImp = barra.querySelector('button[onclick]');
+    const bPdf = document.createElement('button');
+    bPdf.textContent = '📄 PDF' + (fotos.length ? ' con fotos' : '') + ' · Compartir / Guardar';
+    barra.insertBefore(bPdf, bImp);
+    bImp.textContent = '🖨 Imprimir';
+    let archivo = null, url = null, fallo = null;
+    const nombre = 'Parte de obra ' + PU.fDia(d.fecha).replace(/\//g, '-') + '.pdf';
+    PU.pdfParte(d, fotos, d.resp || '').then(b => {
+      archivo = new File([b], nombre, { type: 'application/pdf' });
+      url = URL.createObjectURL(b);
+    }).catch(err => { fallo = err; });
+    const ver = () => {
+      // Sin compartir: se abre el PDF; desde ahí el propio visor deja guardarlo o enviarlo
+      const a = document.createElement('a'); a.href = url; a.download = nombre; a.target = '_blank';
+      document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(() => { if (document.visibilityState === 'visible') location.href = url; }, 800);
+    };
+    bPdf.onclick = () => {
+      if (fallo) return alert('No se pudo crear el PDF: ' + fallo.message);
+      if (!archivo) { bPdf.textContent = '⏳ Preparando el PDF…'; const r = setInterval(() => { if (archivo || fallo) { clearInterval(r); bPdf.textContent = '📄 PDF' + (fotos.length ? ' con fotos' : '') + ' · Compartir / Guardar'; bPdf.click(); } }, 300); return; }
+      if (navigator.canShare && navigator.canShare({ files: [archivo] })) {
+        navigator.share({ files: [archivo], title: nombre }).catch(err => { if (err && err.name !== 'AbortError') ver(); });
+      } else ver();
+    };
+    // Navegador de dentro de la app de Trello (iPhone): no deja imprimir; se explica cómo salir o abrirlo en Safari
+    const ua = navigator.userAgent;
+    if (/iPhone|iPad/.test(ua) && !/Safari\//.test(ua)) {
+      const nota = document.createElement('div');
+      nota.style.cssText = 'width:100%;font-size:13px;line-height:1.35';
+      nota.innerHTML = 'Para volver a Trello pulsa <b>Hecho</b> o <b>✕</b> arriba. Si un botón no responde, abre el parte en Safari (botón ⋯ o 🧭 de arriba).';
+      barra.appendChild(nota);
+      bImp.style.display = 'none';
+    }
   }
 
   if (tipo === 'p=') parte(d);
@@ -116,7 +158,8 @@
       sec('Trabajos realizados', p.trabajos) + sec('Materiales empleados', p.materiales) + sec('Maquinaria y medios auxiliares', p.medios) +
       sec('Incidencias / seguridad', p.incidencias) + sec('Observaciones', p.observaciones) +
       '<div class="firmas"><div>Firma del responsable</div><div>Conforme (cliente / dirección facultativa)</div></div>' +
-      (p.fotos ? '<p><b>Fotos:</b> ' + p.fotos + ' adjunta' + (p.fotos > 1 ? 's' : '') + ' en la tarjeta de la obra en Trello' +
+      (fotos.length ? '<div class="fotos"><b>Fotos del parte</b>' + fotos.map((f, i) => '<figure><img src="' + f.dataUrl + '" alt="Foto ' + (i + 1) + '"><figcaption>Foto ' + (i + 1) + '</figcaption></figure>').join('') + '</div>' :
+      p.fotos ? '<p><b>Fotos:</b> ' + p.fotos + ' adjunta' + (p.fotos > 1 ? 's' : '') + ' en la tarjeta de la obra en Trello' +
         (p.pdfNombre ? ', y dentro del PDF «' + e(p.pdfNombre) + '» adjunto en la misma tarjeta' : '') + '.</p>' : '') +
       '</div>';
   }
