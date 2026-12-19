@@ -54,6 +54,7 @@
     .fotos { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
     .fotos img { width: 72px; height: 72px; object-fit: cover; border-radius: 6px; }
     .fila2 { display: flex; gap: 8px; } .fila2 > div { flex: 1; }
+    button.listo { background: #1f845a !important; color: #fff !important; }
     #visor { position: fixed; inset: 0; z-index: 50; background: #e8e8e8; display: flex; flex-direction: column; }
     #visor .barraV { background: #172b4d; display: flex; gap: 8px; padding: 8px 10px; padding-top: max(8px, env(safe-area-inset-top)); }
     #visor .barraV button { width: auto; flex: 1; margin: 0; padding: 12px; font-size: 16px; background: #fff; color: #172b4d; }
@@ -105,7 +106,7 @@
     document.head.appendChild(l);
   }
   // Actualización automática: si hay versión nueva publicada, se descarga y la app se recarga sola
-  const VERSION = '2026-12-19d';
+  const VERSION = '2026-12-19e';
   fetch('version.txt?' + Date.now(), { cache: 'no-store' }).then(r => r.ok ? r.text() : '').then(v => {
     v = (v || '').trim();
     if (!v || v === VERSION || sessionStorage.getItem('rj_act') === v) return;
@@ -641,6 +642,41 @@
     abrirImpresion(URL.createObjectURL(blob));
   }
 
+  // Compartir un parte ya guardado: se rehace su PDF con las fotos (las del almacén de fotos) y se abre
+  // el menú «Compartir» del móvil (correo, WhatsApp, imprimir, guardar en Archivos…).
+  // El iPhone solo deja abrir ese menú justo al tocar: si preparar el PDF tarda, se pide un segundo toque.
+  async function compartirParte(p, b) {
+    if (b._archivo) return compartirArchivo(b._archivo, b);
+    const texto = b.textContent;
+    b.disabled = true; b.textContent = '⏳ Preparando el PDF…';
+    try {
+      let imgs = [];
+      if (p.fotos && p.idCard) { try { imgs = (await PU.leerFotos(api, p.idCard, p.pdfId)) || []; } catch (e) { if (e.sinAuth) throw e; } }
+      const d = Object.assign({}, p, { empresa: p.empresa || aj.empresa || '', cif: p.cif || aj.cif || '' });
+      for (const k of Object.keys(d)) if (k[0] === '_') delete d[k];
+      const blob = await PU.pdfParte(d, imgs, yo.fullName);
+      const nombre = 'Parte de obra ' + PU.fDia(p.fecha).replace(/\//g, '-') + ' - ' + String(p.obra || '').replace(/[\\/:*?"<>|]/g, '-').slice(0, 60) + '.pdf';
+      b._archivo = new File([blob], nombre, { type: 'application/pdf' });
+      if (p.fotos && !imgs.length) flotante('alerta', 'Las fotos de este parte no se pudieron recuperar: el PDF va sin ellas (están en la tarjeta de la obra).');
+      b.disabled = false; b.textContent = texto;
+      await compartirArchivo(b._archivo, b);
+    } catch (e) {
+      b.disabled = false; b.textContent = texto;
+      if (e.sinAuth) return pedirAutorizacion(e.message);
+      flotante('error', 'No se pudo preparar el PDF: ' + e.message);
+    }
+  }
+  async function compartirArchivo(f, b) {
+    if (navigator.canShare && navigator.canShare({ files: [f] })) {
+      try { await navigator.share({ files: [f], title: f.name }); return; }
+      catch (e) {
+        if (e.name === 'AbortError') return;
+        if (e.name === 'NotAllowedError') { b.textContent = '📤 Listo: toca para compartir'; b.classList.add('listo'); return; }
+      }
+    }
+    abrirImpresion(URL.createObjectURL(f));
+  }
+
   async function iniciarPartes() {
     app.innerHTML = '<div class="caja suave">Cargando obras…</div>';
     let grupos;
@@ -690,11 +726,12 @@
             ((p.personal || []).length ? ' · ' + p.personal.length + ' pers.' + (horas ? ' · ' + String(horas).replace('.', ',') + ' h' : '') : '') +
             (p.fotos ? ' · 📷 ' + p.fotos : '') + '</div>' +
           '<div class="txt">' + PU.esc((p.trabajos || '').slice(0, 160)) + ((p.trabajos || '').length > 160 ? '…' : '') + '</div>' +
-          '<div class="acc"><button class="sec bV">🖨 Ver parte</button>' +
+          '<div class="acc"><button class="sec bS">📤 Compartir PDF</button><button class="sec bV">🖨 Ver parte</button>' +
           (p.driveUrl ? '<button class="sec bD">📄 PDF con fotos</button>' : '') +
           (p.idCard && !viejo ? '<button class="sec bE">✏️ Modificar</button>' : '') +
           (p.idCard ? '<button class="sec bT">📎 Abrir en Trello</button>' : '') + '</div>';
         if (div.querySelector('.bE')) div.querySelector('.bE').onclick = () => { aEditar = p; mostrar('parte'); };
+        div.querySelector('.bS').onclick = () => compartirParte(p, div.querySelector('.bS'));
         if (p.driveUrl) div.querySelector('.bD').onclick = () => abrirImpresion(p.driveUrl);
         div.querySelector('.bV').onclick = () => {
           const d = Object.assign({}, p, { empresa: aj.empresa, cif: aj.cif });
