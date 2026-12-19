@@ -87,15 +87,25 @@
   if (!enTrello && window.top !== window) {
     // Dentro del visor de la app del móvil: la app ya pone su barra con «Volver» e «Imprimir»
     document.querySelector('.barra').style.display = 'none';
+  } else if (!enTrello && /iPhone|iPad|Android/.test(navigator.userAgent) && d && d.idCard) {
+    // Móvil: la app de Trello abre el parte en Safari. «Volver» es un enlace a la tarjeta de la obra:
+    // al tocarlo, el iPhone abre la app de Trello en esa obra.
+    const volver = document.createElement('a');
+    volver.textContent = '← Volver a Trello';
+    volver.href = 'https://trello.com/c/' + d.idCard;
+    volver.style.cssText = 'background:#fff;color:#172b4d;font-size:16px;padding:10px 14px;border-radius:4px;text-decoration:none;font-weight:bold';
+    const barra = document.querySelector('.barra');
+    barra.insertBefore(volver, barra.firstChild);
   } else if (!enTrello && (history.length > 1 || window.opener)) {
-    // Fuera de Trello, si hay a dónde volver. (Abierto desde los adjuntos de la app de Trello no lo hay:
-    // allí se vuelve con «Hecho» / ✕ de arriba, y se avisa abajo.)
     const volver = document.createElement('button');
     volver.textContent = '← Volver';
     volver.onclick = () => { if (history.length > 1) history.back(); else window.close(); };
     const barra = document.querySelector('.barra');
     barra.insertBefore(volver, barra.firstChild);
   }
+  // Safari aprovecha la misma pestaña para el siguiente parte y solo cambia lo que va tras «#»:
+  // sin esto seguiría mostrando el parte anterior.
+  window.addEventListener('hashchange', () => location.reload());
 
   // Parte con fotos: botón para el PDF con las fotos (compartir / guardar en Archivos / ver).
   // El PDF se prepara nada más abrir, para que al pulsar se pueda compartir al momento (el iPhone lo exige).
