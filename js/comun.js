@@ -332,19 +332,22 @@
   // Rehace el comentario y el elemento de la lista de un parte ya guardado (p. ej. al subirlo después a Drive)
   async function rehacerParte(llamar, idCard, idAccion, idItem, d) {
     if (idAccion) await llamar('PUT', 'actions/' + idAccion, null, { text: textoParte(d) });
-    if (idItem) await llamar('PUT', 'cards/' + idCard + '/checkItem/' + idItem, null, { name: textoLista(d) });
+    if (idItem) {
+      // El enlace de un adjunto no se puede cambiar: se quita y se pone de nuevo
+      try { await llamar('DELETE', 'cards/' + idCard + '/attachments/' + idItem); } catch (e) { if (e.sinAuth) throw e; }
+      await apuntarParte(llamar, idCard, d);
+    }
   }
 
-  // Apunta el parte en la lista «📋 Partes de obra» de la tarjeta (una lista de comprobación de Trello,
-  // que sí se ve en la app del móvil). llamar(metodo, ruta, params, cuerpo) hace la llamada a Trello.
+  // Apunta el parte en «Adjuntos» de la tarjeta como un enlace con nombre («📋 Parte 18/12/2026 · …»).
+  // En la app de Trello del móvil se abre al tocarlo y no enseña el enlace (una lista de comprobación
+  // sí lo enseñaba al tocar, como texto para editar). llamar(metodo, ruta, params, cuerpo) hace la llamada a Trello.
+  // Abre el PDF de Drive o, si no lo hay, la hoja del parte.
+  // (Un enlace al PDF guardado en Trello no sirve: la app de Trello lo convierte en volver a abrir la tarjeta.)
   const LISTA_PARTES = '📋 Partes de obra';
+  function nombreEnlace(d) { return '📋 ' + tituloParte(d); }
   async function apuntarParte(llamar, idCard, d) {
-    const listas = await llamar('GET', 'cards/' + idCard + '/checklists', { fields: 'name' });
-    let l = listas.find(x => x.name === LISTA_PARTES);
-    if (!l) l = await llamar('POST', 'checklists', null, { idCard, name: LISTA_PARTES, pos: 'top' });
-    // Abre el PDF de Drive o, si no lo hay, la hoja del parte.
-    // (Un enlace al PDF guardado en Trello no sirve: la app de Trello lo convierte en volver a abrir la tarjeta.)
-    return llamar('POST', 'checklists/' + l.id + '/checkItems', null, { name: textoLista(d), pos: 'top' });
+    return llamar('POST', 'cards/' + idCard + '/attachments', null, { url: d.driveUrl || enlaceParte(d), name: nombreEnlace(d) });
   }
 
   // Reduce la foto a 1600 px en JPEG. Devuelve { blob, w, h } (w/h = 0 si no se pudo leer)
