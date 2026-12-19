@@ -78,14 +78,17 @@
   if (!enTrello && window.top !== window) {
     // Dentro del visor de la app del móvil: la app ya pone su barra con «Volver» e «Imprimir»
     document.querySelector('.barra').style.display = 'none';
-  } else if (!enTrello && (history.length > 1 || window.opener)) {
-    // Fuera de Trello (p. ej. desde la app del móvil): botón para volver a la pantalla anterior
+  } else if (!enTrello) {
+    // Fuera de Trello (p. ej. desde la lista de partes en la app de Trello del móvil): botón para volver.
+    // El navegador interno de la app de Trello a veces no deja ir atrás ni cerrar: si al poco seguimos aquí,
+    // abrimos la tarjeta de la obra, y la app de Trello la muestra.
     const volver = document.createElement('button');
     volver.textContent = '← Volver';
     volver.onclick = () => {
+      const destino = (d && d.idCard) ? 'https://trello.com/c/' + d.idCard : PU.url('movil.html');
       if (history.length > 1) history.back();
-      else if (window.opener) window.close();
-      else location.href = 'movil.html';
+      setTimeout(() => { try { window.close(); } catch (err) {} }, 350);
+      setTimeout(() => { location.href = destino; }, 700);
     };
     const barra = document.querySelector('.barra');
     barra.insertBefore(volver, barra.firstChild);
