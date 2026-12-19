@@ -269,7 +269,38 @@
 
   // ---------- Partes de obra (mismo formato desde el ordenador y el móvil) ----------
   // Enlace que abre la hoja del parte (los datos van dentro del enlace)
-  function enlaceParte(d) { return new URL('imprimir.html', BASE).href + '#p=' + aB64(d); }
+  // f (opcional): las fotos reducidas (ver fotosEnlace), para que la hoja las enseñe y haga el PDF con ellas
+  function enlaceParte(d, f) { return new URL('imprimir.html', BASE).href + '#p=' + aB64(d) + (f ? '&f=' + f : ''); }
+
+  // Reduce las fotos para meterlas en el enlace del parte: «ancho.alto.base64url» separadas por «~».
+  // Trello admite enlaces de adjunto muy largos (probado 1,5 MB); se apunta a no pasar de ~1 MB en total.
+  async function fotosEnlace(imgs) {
+    const una = (im, max, q) => new Promise(ok => {
+      const i = new Image();
+      i.onload = () => {
+        const s = Math.min(1, max / Math.max(i.width, i.height)), c = document.createElement('canvas');
+        c.width = Math.round(i.width * s); c.height = Math.round(i.height * s);
+        c.getContext('2d').drawImage(i, 0, 0, c.width, c.height);
+        const b = c.toDataURL('image/jpeg', q).split(',')[1].replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+        ok(c.width + '.' + c.height + '.' + b);
+      };
+      i.onerror = () => ok('');
+      i.src = im.dataUrl;
+    });
+    let out = '';
+    for (const [max, q] of [[1200, 0.6], [900, 0.5], [700, 0.45], [500, 0.4]]) {
+      out = (await Promise.all(imgs.map(im => una(im, max, q)))).filter(Boolean).join('~');
+      if (out.length < 1000000) break;
+    }
+    return out;
+  }
+  function leerFotosEnlace(f) {
+    return String(f || '').split('~').filter(Boolean).map(x => {
+      const [w, h, b] = x.split('.');
+      let s = b.replace(/-/g, '+').replace(/_/g, '/'); while (s.length % 4) s += '=';
+      return { w: +w, h: +h, dataUrl: 'data:image/jpeg;base64,' + s };
+    });
+  }
   // Nombre corto del parte, como aparece en la lista de la tarjeta
   function tituloParte(d) {
     return ('Parte ' + fDia(d.fecha) + (d.resp ? ' · ' + d.resp : '') + (d.fotos ? ' · 📷 ' + d.fotos : '')).replace(/[\[\]]/g, '');
@@ -346,8 +377,8 @@
   // (Un enlace al PDF guardado en Trello no sirve: la app de Trello lo convierte en volver a abrir la tarjeta.)
   const LISTA_PARTES = '📋 Partes de obra';
   function nombreEnlace(d) { return '📋 ' + tituloParte(d); }
-  async function apuntarParte(llamar, idCard, d) {
-    return llamar('POST', 'cards/' + idCard + '/attachments', null, { url: d.driveUrl || enlaceParte(d), name: nombreEnlace(d) });
+  async function apuntarParte(llamar, idCard, d, fotos) {
+    return llamar('POST', 'cards/' + idCard + '/attachments', null, { url: d.driveUrl || enlaceParte(d, fotos), name: nombreEnlace(d) });
   }
 
   // Reduce la foto a 1600 px en JPEG. Devuelve { blob, w, h } (w/h = 0 si no se pudo leer)
@@ -572,7 +603,7 @@
     fFecha, fHora, fFechaHora, dia, diaAms, fDia, fDur, hDec, aInputLocal, pad,
     esc, limpiaLinea, aB64, deB64,
     autorizado, api, comentar, comentariosTablero, comentariosTarjeta,
-    RE_P, textoParte, textoLista, tituloParte, enlaceParte, apuntarParte, rehacerParte, DRIVE_SCOPE, subirDrive, tokenGoogleVentana, leerPartes, urlPdf, comprimir, aDataUrl, pdfParte, nombreLibre, textoFichaje, eventos, tramos, jornadas, miEstado, guardarCache, tarjetaRegistro,
+    RE_P, fotosEnlace, leerFotosEnlace, textoParte, textoLista, tituloParte, enlaceParte, apuntarParte, rehacerParte, DRIVE_SCOPE, subirDrive, tokenGoogleVentana, leerPartes, urlPdf, comprimir, aDataUrl, pdfParte, nombreLibre, textoFichaje, eventos, tramos, jornadas, miEstado, guardarCache, tarjetaRegistro,
     ubicacion, ajustes, obras, opcionesObras, miembros,
     pintarAutorizar, errorEn, csv, descargar
   };
