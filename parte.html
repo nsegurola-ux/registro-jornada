@@ -17,6 +17,8 @@
   const app = document.getElementById('app');
   const $ = id => document.getElementById(id);
   let card, yo, aj, nombres, acciones, partes;
+  // Modificar un parte: editando = parte abierto en el formulario; previas = sus fotos que se mantienen
+  let editando = null, previas = [];
 
   async function iniciar() {
     app.innerHTML = '<p class="suave">Cargando…</p>';
@@ -53,8 +55,10 @@
       '<label>Incidencias / seguridad</label><textarea id="incidencias" rows="2"></textarea>' +
       '<label>Observaciones / pendiente para mañana</label><textarea id="observaciones" rows="2"></textarea>' +
       '<label>Fotos (irán dentro del PDF del parte)</label><input type="file" id="fFotos" accept="image/*" multiple>' +
+      '<div id="vistaPrevias" style="display:flex;flex-wrap:wrap;gap:6px;margin:6px 0"></div>' +
       '<div id="vistaFotos" style="display:flex;flex-wrap:wrap;gap:6px;margin:6px 0"></div>' +
       '<div id="msg"></div>' +
+      '<div id="edicion"></div>' +
       '<button class="mod-primary" id="bGuardar">Guardar parte en la tarjeta</button>' +
       '<button id="bVer">🖨 Vista para imprimir / PDF</button>' +
       '<h3>Partes anteriores de esta obra</h3><div id="hist"></div>';
@@ -101,7 +105,7 @@
     const cont = $('fichados');
     cont.innerHTML = '<span class="suave">Buscando quién ha fichado el ' + PU.fDia(diaSel) + '…</span>';
     const previo = partes.find(p => p.fecha === diaSel);
-    if (previo) msg('alerta', 'Ya hay un parte del ' + PU.fDia(diaSel) + ' (de ' + previo._autor + '). Si guardas otro, el nuevo sustituye al anterior.');
+    if (previo && !editando) msg('alerta', 'Ya hay un parte del ' + PU.fDia(diaSel) + ' (de ' + previo._autor + '). Si guardas otro, el nuevo sustituye al anterior.');
     else $('msg').innerHTML = '';
     try {
       const d0 = PU.diaAms(diaSel);
@@ -136,7 +140,7 @@
       resp: $('resp').value.trim(), clima: $('clima').value, personal,
       trabajos: $('trabajos').value.trim(), materiales: $('materiales').value.trim(), medios: $('medios').value.trim(),
       incidencias: $('incidencias').value.trim(), observaciones: $('observaciones').value.trim(),
-      fotos: $('fFotos') ? $('fFotos').files.length : 0
+      fotos: ($('fFotos') ? $('fFotos').files.length : 0) + previas.length
     };
   }
 
@@ -153,48 +157,23 @@
     $('bGuardar').disabled = true;
     msg('info', 'Guardando…');
     try {
-      // Fotos: se adjuntan a la tarjeta y se meten en el PDF
-      const archivos = Array.from($('fFotos').files), ids = [], imgs = [], fDia = PU.fDia(d.fecha).replace(/\//g, '-');
-      for (let i = 0; i < archivos.length; i++) {
-        msg('info', 'Subiendo foto ' + (i + 1) + ' de ' + archivos.length + '…');
-        const c = await PU.comprimir(archivos[i]);
-        const nombre = 'Parte ' + fDia + ' - foto ' + (i + 1) + '.jpg';
-        const fd = new FormData(); fd.append('file', c.blob, nombre); fd.append('name', nombre);
-        const at = await PU.api(t, 'POST', 'cards/' + card.id + '/attachments', null, fd);
-        if (at && at.id) ids.push(at.id);
-        if (c.w) imgs.push({ dataUrl: await PU.aDataUrl(c.blob), w: c.w, h: c.h });
-      }
-      if (ids.length) d.fotosIds = ids;
-      // PDF del parte adjunto a la tarjeta: es lo que se envía al cliente
-      let avisoPdf = '', avisoDrive = '';
-      try {
-        msg('info', 'Creando el PDF del parte…');
-        const blob = await PU.pdfParte(d, imgs, yo.fullName);
-        const usados = (await PU.api(t, 'GET', 'cards/' + card.id + '/attachments', { fields: 'name' })).map(x => x.name);
-        const nombrePdf = PU.nombreLibre('Parte de obra ' + fDia, '.pdf', usados);
-        const fd = new FormData(); fd.append('file', blob, nombrePdf); fd.append('name', nombrePdf); fd.append('mimeType', 'application/pdf');
-        const at = await PU.api(t, 'POST', 'cards/' + card.id + '/attachments', null, fd);
-        if (at && at.id) { d.pdfId = at.id; d.pdfNombre = nombrePdf; }
-        // Copia en Google Drive: su enlace abre el PDF con fotos desde la lista de la tarjeta
-        if (pTokG) {
-          try { msg('info', 'Guardando el PDF en Google Drive…'); d.driveUrl = await PU.subirDrive(await pTokG, blob, nombrePdf, card.name); }
-          catch (e) { avisoDrive = ' No se pudo guardar en Google Drive: ' + e.message + '.'; }
-        }
-      } catch (e) {
-        if (e.sinAuth) throw e;
-        avisoPdf = ' (no se pudo crear el PDF: ' + e.message + ')';
-      }
-      const txt = PU.textoParte(d);
-      await PU.comentar(t, card.id, txt);
-      try {
-        const f = imgs.length ? await PU.fotosEnlace(imgs) : '';
-        await PU.apuntarParte((m, r, q, b) => PU.api(t, m, r, q, b), card.id, d, f);
-      } catch (e) { if (e.sinAuth) throw e; }
+      let avisoDrive = '';
+      const drive = pTokG ? async (blob, nombre) => {
+        try { msg('info', 'Guardando el PDF en Google Drive…'); return await PU.subirDrive(await pTokG, blob, nombre, card.name); }
+        catch (e) { avisoDrive = ' No se pudo guardar en Google Drive: ' + e.message + '.'; return undefined; }
+      } : null;
+      const eraEdicion = !!editando;
+      const r = await PU.guardarParte((m, ru, q, b) => PU.api(t, m, ru, q, b), {
+        d, nuevas: Array.from($('fFotos').files), previas, editando, idYo: yo.id, autor: yo.fullName, drive, avance: x => msg('info', x)
+      });
+      if (!d.driveUrl) delete d.driveUrl;
+      const avisoPdf = r.avisoPdf ? ' (no se pudo crear el PDF: ' + r.avisoPdf + ')' : '';
+      salirEdicion();
       $('fFotos').value = ''; $('vistaFotos').innerHTML = '';
       acciones = await PU.comentariosTarjeta(t, card.id);
       partes = leerPartes(acciones);
       pintarHistorial();
-      msg(avisoPdf || avisoDrive ? 'alerta' : 'ok', 'Parte del ' + PU.fDia(d.fecha) + ' guardado en la tarjeta' + (d.pdfNombre ? '. PDF adjunto: «' + d.pdfNombre + '»' : '') + avisoPdf + '.' + (d.driveUrl ? ' También en Google Drive.' : '') + avisoDrive);
+      msg(avisoPdf || avisoDrive ? 'alerta' : 'ok', 'Parte del ' + PU.fDia(d.fecha) + (eraEdicion ? ' modificado' : ' guardado en la tarjeta') + (d.pdfNombre ? '. PDF adjunto: «' + d.pdfNombre + '»' : '') + avisoPdf + '.' + (d.driveUrl ? ' También en Google Drive.' : '') + avisoDrive);
       t.alert({ message: '✔ Parte de obra guardado', display: 'success' });
     } catch (e) {
       if (e.sinAuth) return PU.pintarAutorizar(t, app, iniciar, e.message);
@@ -209,7 +188,7 @@
       partes.map((p, i) => {
         const sustituido = visto.has(p.fecha); visto.add(p.fecha);
         return '<tr' + (sustituido ? ' style="opacity:.5"' : '') + '><td>' + PU.fDia(p.fecha) + (sustituido ? '<br><span class="etq">sustituido</span>' : '') + '</td><td>' + PU.esc(p.resp) + '</td><td>' +
-          PU.esc((p.trabajos || '').slice(0, 120)) + '</td><td style="white-space:nowrap"><a href="#" data-ver="' + i + '">🖨 Ver / imprimir</a> · <a href="#" data-i="' + i + '">Copiar al formulario</a></td></tr>';
+          PU.esc((p.trabajos || '').slice(0, 120)) + '</td><td style="white-space:nowrap"><a href="#" data-ver="' + i + '">🖨 Ver / imprimir</a>' + (sustituido ? '' : ' · <a href="#" data-i="' + i + '">✏️ Modificar</a>') + '</td></tr>';
       }).join('') + '</tbody></table>';
     $('hist').querySelectorAll('a[data-i]').forEach(a => a.onclick = ev => { ev.preventDefault(); cargarEnFormulario(partes[Number(a.dataset.i)]); });
     $('hist').querySelectorAll('a[data-ver]').forEach(a => a.onclick = ev => { ev.preventDefault(); verImpresion(partes[Number(a.dataset.ver)]); });
@@ -222,14 +201,48 @@
     t.modal({ title: 'Parte de obra ' + PU.fDia(d.fecha) + ' — ' + d.obra, url: PU.url('imprimir.html'), args: { datos: 'p=' + PU.aB64(d) }, fullscreen: true });
   }
 
-  function cargarEnFormulario(p) {
+  // Abre un parte guardado en el formulario para modificarlo (con sus fotos)
+  async function cargarEnFormulario(p) {
+    editando = p; previas = [];
     $('fecha').value = p.fecha; $('resp').value = p.resp || ''; $('clima').value = p.clima || '';
     for (const k of ['trabajos', 'materiales', 'medios', 'incidencias', 'observaciones']) $(k).value = p[k] || '';
     $('personal').innerHTML = '';
     for (const x of p.personal || []) fila(x);
+    $('edicion').innerHTML = '<div class="aviso info">✏️ Modificando el parte del ' + PU.fDia(p.fecha) + '. Al guardar, su PDF se sustituye por el nuevo. ' +
+      '<a href="#" id="bCancelarEd">Cancelar</a></div>';
+    $('bCancelarEd').onclick = ev => { ev.preventDefault(); salirEdicion(); pintar(); cargarFichados(PU.dia(Date.now())); };
+    $('bGuardar').textContent = 'Guardar cambios del parte';
+    $('msg').innerHTML = '';
     cargarFichados(p.fecha);
-    msg('info', 'Cargado el parte del ' + PU.fDia(p.fecha) + '. Al guardar se creará una versión nueva que sustituye a la anterior.');
     window.scrollTo(0, 0);
+    const vp = $('vistaPrevias');
+    vp.innerHTML = '';
+    if (!p.fotos) return;
+    vp.innerHTML = '<span class="suave">Cargando las fotos del parte…</span>';
+    let fs = null;
+    try { fs = await PU.leerFotos((m, r, q, b) => PU.api(t, m, r, q, b), p.idCard || card.id, p.pdfId); } catch (e) { fs = null; }
+    if (editando !== p) return;
+    vp.innerHTML = '';
+    if (!fs || !fs.length) {
+      vp.innerHTML = '<div class="aviso alerta">Las fotos de este parte no se pueden recuperar para el PDF nuevo (siguen en la tarjeta). Si las quieres en el PDF, vuelve a añadirlas.</div>';
+      return;
+    }
+    fs.forEach((f, i) => {
+      const pr = { dataUrl: f.dataUrl, w: f.w, h: f.h, id: (p.fotosIds || [])[i] };
+      previas.push(pr);
+      const caja = document.createElement('span');
+      caja.style.cssText = 'position:relative;display:inline-block';
+      caja.innerHTML = '<img src="' + f.dataUrl + '" style="width:64px;height:64px;object-fit:cover;border-radius:4px">' +
+        '<button title="Quitar del parte" style="position:absolute;top:-6px;right:-6px;margin:0;padding:0 5px;line-height:18px">✕</button>';
+      caja.querySelector('button').onclick = () => { previas.splice(previas.indexOf(pr), 1); caja.remove(); };
+      vp.appendChild(caja);
+    });
+  }
+  function salirEdicion() {
+    editando = null; previas = [];
+    if ($('edicion')) $('edicion').innerHTML = '';
+    if ($('vistaPrevias')) $('vistaPrevias').innerHTML = '';
+    if ($('bGuardar')) $('bGuardar').textContent = 'Guardar parte en la tarjeta';
   }
 
   let iniciado = false;
