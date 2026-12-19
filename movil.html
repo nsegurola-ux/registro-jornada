@@ -106,7 +106,7 @@
     document.head.appendChild(l);
   }
   // Actualización automática: si hay versión nueva publicada, se descarga y la app se recarga sola
-  const VERSION = '2026-12-19e';
+  const VERSION = '2026-12-19f';
   fetch('version.txt?' + Date.now(), { cache: 'no-store' }).then(r => r.ok ? r.text() : '').then(v => {
     v = (v || '').trim();
     if (!v || v === VERSION || sessionStorage.getItem('rj_act') === v) return;
@@ -608,7 +608,14 @@
 
   // ======================= VER PARTES =======================
   const enlaceObra = id => enlaces[id] || 'https://trello.com/c/' + id;
-  function abrirImpresion(u) { const w = window.open(u, '_blank'); if (!w) location.href = u; }
+  // En el iPhone, lo que se abre fuera de la app (p. ej. la obra en Trello) sale en una ventanita encima.
+  // Si esa ventanita pasa el enlace a la app de Trello, se queda abierta y EN BLANCO, y aparece al volver
+  // a abrir «Jornada». Por eso se recuerda y se cierra sola al volver a la app.
+  let ventana = null;
+  function abrirImpresion(u) { const w = window.open(u, '_blank'); if (!w) location.href = u; else ventana = w; }
+  function cerrarVentana() { if (ventana) { try { ventana.close(); } catch (e) { /* ya cerrada */ } ventana = null; } }
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) cerrarVentana(); });
+  window.addEventListener('pageshow', cerrarVentana);
 
   // Muestra el parte DENTRO de la app, encima de todo, con una barra fija para volver.
   // (En el iPhone, si la app navega a otra página no hay botón «atrás».)
