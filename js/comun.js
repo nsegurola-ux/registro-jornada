@@ -377,8 +377,103 @@
   // (Un enlace al PDF guardado en Trello no sirve: la app de Trello lo convierte en volver a abrir la tarjeta.)
   const LISTA_PARTES = '📋 Partes de obra';
   function nombreEnlace(d) { return '📋 ' + tituloParte(d); }
-  async function apuntarParte(llamar, idCard, d, fotos) {
-    return llamar('POST', 'cards/' + idCard + '/attachments', null, { url: d.driveUrl || enlaceParte(d, fotos), name: nombreEnlace(d) });
+  // Ya no se apunta nada (2026-12-19: el usuario prefiere solo el PDF en «Adjuntos»). Se deja por compatibilidad.
+  async function apuntarParte() { return null; }
+
+  // ---------- Almacén de fotos de los partes ----------
+  // Desde el navegador no se pueden descargar los adjuntos de Trello. Para poder MODIFICAR un parte y rehacer
+  // su PDF con las fotos, se guarda una copia reducida en una tarjeta ARCHIVADA del tablero (no se ve),
+  // como adjunto de enlace llamado «parte:<id del PDF>».
+  const ALMACEN = '📷 Fotos de los partes (no borrar)';
+  const almacenes = {};
+  async function almacen(llamar, idCard, crear) {
+    const c = await llamar('GET', 'cards/' + idCard, { fields: 'idBoard,idList' });
+    if (almacenes[c.idBoard]) return almacenes[c.idBoard];
+    const cs = await llamar('GET', 'boards/' + c.idBoard + '/cards/closed', { fields: 'name' });
+    let a = cs.find(x => x.name === ALMACEN);
+    if (!a && crear) {
+      a = await llamar('POST', 'cards', null, { idList: c.idList, name: ALMACEN, pos: 'bottom',
+        desc: 'Tarjeta archivada que usa el Power-Up «Registro de jornada» para guardar las fotos de los partes de obra y poder modificarlos. No la borres.' });
+      await llamar('PUT', 'cards/' + a.id, null, { closed: 'true' });
+    }
+    return a ? (almacenes[c.idBoard] = a.id) : null;
+  }
+  async function guardarFotos(llamar, idCard, pdfId, imgs) {
+    if (!pdfId || !imgs.length) return;
+    const al = await almacen(llamar, idCard, true);
+    const f = await fotosEnlace(imgs);
+    await llamar('POST', 'cards/' + al + '/attachments', null, { url: new URL('imprimir.html', BASE).href + '#fotos&f=' + f, name: 'parte:' + pdfId });
+  }
+  async function buscarFotos(llamar, idCard, pdfId) {
+    if (!pdfId) return null;
+    const al = await almacen(llamar, idCard, false);
+    if (!al) return null;
+    const x = (await llamar('GET', 'cards/' + al + '/attachments', { fields: 'name' })).find(a => a.name === 'parte:' + pdfId);
+    return x ? { al, id: x.id } : null;
+  }
+  // Fotos guardadas de un parte: [{dataUrl, w, h}] o null si no las hay
+  async function leerFotos(llamar, idCard, pdfId) {
+    const x = await buscarFotos(llamar, idCard, pdfId);
+    if (!x) return null;
+    const a = await llamar('GET', 'cards/' + x.al + '/attachments/' + x.id, { fields: 'url' });
+    const i = (a.url || '').indexOf('&f=');
+    return i > 0 ? leerFotosEnlace(a.url.slice(i + 3)) : null;
+  }
+  async function borrarFotos(llamar, idCard, pdfId) {
+    const x = await buscarFotos(llamar, idCard, pdfId);
+    if (x) await llamar('DELETE', 'cards/' + x.al + '/attachments/' + x.id);
+  }
+
+  // Guarda un parte nuevo o modificado en la tarjeta de la obra (lo usan el móvil y el ordenador).
+  // o = { d, nuevas: [File], previas: [{dataUrl,w,h,id}], editando: parte anterior (de leerPartes) o null,
+  //       idYo, autor, drive: async (blob, nombre) => enlace (opcional), avance: texto => {} }
+  // Devuelve { d, pdf (Blob o null), accion, avisoPdf, nFotos }
+  async function guardarParte(llamar, o) {
+    const d = o.d, ed = o.editando, av = o.avance || (() => {});
+    const dd = fDia(d.fecha).replace(/\//g, '-');
+    const ids = [], imgs = [];
+    for (const p of o.previas || []) { if (p.id) ids.push(p.id); imgs.push({ dataUrl: p.dataUrl, w: p.w, h: p.h }); }
+    const desde = ed && ed.fotosIds ? ed.fotosIds.length : 0;
+    const nuevas = o.nuevas || [];
+    for (let i = 0; i < nuevas.length; i++) {
+      av('Subiendo foto ' + (i + 1) + ' de ' + nuevas.length + '…');
+      const c = await comprimir(nuevas[i]);
+      const nombre = 'Parte ' + dd + ' - foto ' + (desde + i + 1) + '.jpg';
+      const fd = new FormData(); fd.append('file', c.blob, nombre); fd.append('name', nombre);
+      const at = await llamar('POST', 'cards/' + d.idCard + '/attachments', null, fd);
+      if (at && at.id) ids.push(at.id);
+      if (c.w) imgs.push({ dataUrl: await aDataUrl(c.blob), w: c.w, h: c.h });
+    }
+    if (ids.length) d.fotosIds = ids; else delete d.fotosIds;
+    d.fotos = imgs.length;
+    if (ed) d.modificado = Date.now();
+    // PDF con las fotos dentro; al modificar, el PDF anterior se sustituye
+    let pdf = null, avisoPdf = '';
+    try {
+      av('Creando el PDF del parte…');
+      pdf = await pdfParte(d, imgs, o.autor);
+      if (ed && ed.pdfId) { try { await llamar('DELETE', 'cards/' + d.idCard + '/attachments/' + ed.pdfId); } catch (e) { if (e.sinAuth) throw e; } }
+      const usados = (await llamar('GET', 'cards/' + d.idCard + '/attachments', { fields: 'name' })).map(x => x.name);
+      const nombrePdf = nombreLibre('Parte de obra ' + dd, '.pdf', usados);
+      const fd = new FormData(); fd.append('file', pdf, nombrePdf); fd.append('name', nombrePdf); fd.append('mimeType', 'application/pdf');
+      av('Adjuntando el PDF a la tarjeta…');
+      const at = await llamar('POST', 'cards/' + d.idCard + '/attachments', null, fd);
+      if (at && at.id) { d.pdfId = at.id; d.pdfNombre = nombrePdf; }
+    } catch (e) { if (e.sinAuth) throw e; avisoPdf = e.message; }
+    if (o.drive && pdf) d.driveUrl = await o.drive(pdf, d.pdfNombre || 'Parte de obra ' + dd + '.pdf');
+    // Comentario: si el parte es mío se corrige el mismo; si no, se añade uno nuevo que sustituye al anterior
+    av('Guardando parte…');
+    let accion = null;
+    if (ed && ed._id && ed._idMiembro && ed._idMiembro === o.idYo) {
+      try { accion = await llamar('PUT', 'actions/' + ed._id, null, { text: textoParte(d) }); } catch (e) { if (e.sinAuth) throw e; accion = null; }
+    }
+    if (!accion) accion = await llamar('POST', 'cards/' + d.idCard + '/actions/comments', null, { text: textoParte(d) });
+    // Copia de las fotos para poder volver a modificarlo
+    try {
+      if (ed && ed.pdfId) await borrarFotos(llamar, d.idCard, ed.pdfId);
+      if (d.pdfId && imgs.length) { av('Guardando las fotos para poder modificarlo…'); await guardarFotos(llamar, d.idCard, d.pdfId, imgs); }
+    } catch (e) { if (e.sinAuth) throw e; }
+    return { d, pdf, accion, avisoPdf, nFotos: imgs.length };
   }
 
   // Reduce la foto a 1600 px en JPEG. Devuelve { blob, w, h } (w/h = 0 si no se pudo leer)
@@ -509,7 +604,12 @@
     for (const a of acc || []) {
       const m = RE_P.exec((a.data && a.data.text) || '');
       if (!m) continue;
-      try { const p = deB64(m[1] || m[2]); p._autor = a.memberCreator ? a.memberCreator.fullName : ''; p._cuando = Date.parse(a.date); out.push(p); } catch (e) { /* parte ilegible */ }
+      try {
+        const p = deB64(m[1] || m[2]);
+        p._autor = a.memberCreator ? a.memberCreator.fullName : ''; p._cuando = Date.parse(a.date);
+        p._id = a.id; p._idMiembro = a.idMemberCreator || (a.memberCreator && a.memberCreator.id) || '';
+        out.push(p);
+      } catch (e) { /* parte ilegible */ }
     }
     return out.sort((x, y) => y.fecha.localeCompare(x.fecha) || y._cuando - x._cuando);
   }
@@ -603,7 +703,7 @@
     fFecha, fHora, fFechaHora, dia, diaAms, fDia, fDur, hDec, aInputLocal, pad,
     esc, limpiaLinea, aB64, deB64,
     autorizado, api, comentar, comentariosTablero, comentariosTarjeta,
-    RE_P, fotosEnlace, leerFotosEnlace, textoParte, textoLista, tituloParte, enlaceParte, apuntarParte, rehacerParte, DRIVE_SCOPE, subirDrive, tokenGoogleVentana, leerPartes, urlPdf, comprimir, aDataUrl, pdfParte, nombreLibre, textoFichaje, eventos, tramos, jornadas, miEstado, guardarCache, tarjetaRegistro,
+    RE_P, fotosEnlace, leerFotosEnlace, guardarParte, leerFotos, guardarFotos, borrarFotos, textoParte, textoLista, tituloParte, enlaceParte, apuntarParte, rehacerParte, DRIVE_SCOPE, subirDrive, tokenGoogleVentana, leerPartes, urlPdf, comprimir, aDataUrl, pdfParte, nombreLibre, textoFichaje, eventos, tramos, jornadas, miEstado, guardarCache, tarjetaRegistro,
     ubicacion, ajustes, obras, opcionesObras, miembros,
     pintarAutorizar, errorEn, csv, descargar
   };
