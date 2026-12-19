@@ -1,4 +1,4 @@
-<!DOCTYPE html>
+﻿<!DOCTYPE html>
 <html lang="es">
 <head>
   <meta charset="utf-8">
@@ -105,7 +105,7 @@
     document.head.appendChild(l);
   }
   // Actualización automática: si hay versión nueva publicada, se descarga y la app se recarga sola
-  const VERSION = '2026-12-19a';
+  const VERSION = '2026-12-19b';
   fetch('version.txt?' + Date.now(), { cache: 'no-store' }).then(r => r.ok ? r.text() : '').then(v => {
     v = (v || '').trim();
     if (!v || v === VERSION || sessionStorage.getItem('rj_act') === v) return;
@@ -559,7 +559,7 @@
       msg('info', 'Guardando parte…');
       const accion = await api('POST', 'cards/' + idObra + '/actions/comments', null, { text: PU.textoParte(d) });
       let item = null;
-      try { msg('info', 'Apuntando el parte en la lista de la obra…'); item = await PU.apuntarParte(api, idObra, d); } catch (e) { if (e.sinAuth) throw e; }
+      try { msg('info', 'Apuntando el parte en los adjuntos de la obra…'); item = await PU.apuntarParte(api, idObra, d); } catch (e) { if (e.sinAuth) throw e; }
       if (pendienteDrive) {
         try { await pendientes('poner', { pdf: pdfBlob, nombre: d.pdfNombre || 'Parte de obra ' + fDia + '.pdf', d, idAccion: accion && accion.id, idItem: item && item.id }); }
         catch (e) { pendienteDrive = false; avisoDrive = ' (no se pudo dejar pendiente en el móvil)'; }
