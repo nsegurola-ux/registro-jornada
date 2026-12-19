@@ -105,7 +105,7 @@
     document.head.appendChild(l);
   }
   // Actualización automática: si hay versión nueva publicada, se descarga y la app se recarga sola
-  const VERSION = '2026-12-19c';
+  const VERSION = '2026-12-19d';
   fetch('version.txt?' + Date.now(), { cache: 'no-store' }).then(r => r.ok ? r.text() : '').then(v => {
     v = (v || '').trim();
     if (!v || v === VERSION || sessionStorage.getItem('rj_act') === v) return;
@@ -116,6 +116,8 @@
 
   let token, yo, tablero, aj, nombres = {}, idCard, estado, tramosHoy = [], vista = localStorage.getItem('rj_vista') || 'fichar';
   let relojTimer, obrasCache = null, fotos = [], enlaces = {};
+  // Modificar un parte: aEditar = el elegido para abrir en el formulario; editando = el abierto; previas = sus fotos
+  let aEditar = null, editando = null, previas = [];
 
   // Vuelta de Google tras dar permiso para Drive (#access_token=...&expires_in=...&state=rj_drive)
   const CLAVE_G = 'rj_gtoken';
@@ -401,12 +403,15 @@
     try { grupos = await obras(); } catch (e) { return errorGeneral(e); }
     if (vista !== 'parte') return;
     const ultima = localStorage.getItem('rj_obra') || '';
-    fotos = [];
+    fotos = []; previas = [];
+    editando = aEditar; aEditar = null;
     // Si hay Drive configurado y la conexión con Google caduca pronto, se ofrece renovarla ANTES de rellenar el parte
     const pideGoogle = aj.googleClientId && !tokenG(50 * 60000);
     app.innerHTML =
       (pideGoogle ? '<div class="caja">' + aviso('alerta', 'Conecta con Google Drive antes de hacer el parte, para que se pueda abrir con las fotos desde Trello.') +
         '<button class="sec" id="bGoogle">☁️ Conectar con Google Drive</button></div>' : '') +
+      (editando ? '<div class="caja">' + aviso('info', '✏️ Modificando el parte del ' + PU.fDia(editando.fecha) + '. Al guardar, el PDF de ese parte se sustituye por el nuevo.') +
+        '<button class="sec" id="bCancelarEd">Cancelar y hacer un parte nuevo</button></div>' : '') +
       '<div class="caja">' +
         '<label>Obra</label><select id="obra"><option value="">— Elige la obra —</option>' +
         grupos.map(g => '<optgroup label="' + PU.esc(g.lista) + '">' + g.cards.map(c => '<option value="' + c.id + '"' + (c.id === ultima ? ' selected' : '') + '>' + PU.esc(c.name) + '</option>').join('') + '</optgroup>').join('') +
@@ -433,7 +438,7 @@
         '<button class="sec" id="bFotos">📷 Hacer o elegir fotos</button><div class="fotos" id="vistaFotos"></div>' +
       '</div>' +
       '<div id="msgP"></div>' +
-      '<button class="entrada" id="bGuardarP">Guardar parte</button>' + pie();
+      '<button class="entrada" id="bGuardarP">' + (editando ? 'Guardar cambios del parte' : 'Guardar parte') + '</button>' + pie();
     $('obra').onchange = () => { localStorage.setItem('rj_obra', $('obra').value); comprobarPrevio(); };
     $('fecha').onchange = () => { cargarFichados(); comprobarPrevio(); };
     $('bOtra').onclick = () => persona({});
@@ -448,9 +453,43 @@
     };
     $('bGuardarP').onclick = guardarParte;
     if ($('bGoogle')) $('bGoogle').onclick = conectarGoogle;
+    if (editando) {
+      $('bCancelarEd').onclick = iniciarParte;
+      rellenar(editando);
+    }
     activarPie();
     cargarFichados();
     comprobarPrevio();
+  }
+
+  // Pone en el formulario los datos de un parte ya guardado, y sus fotos
+  async function rellenar(p) {
+    const sel = $('obra');
+    if (![...sel.options].some(o => o.value === p.idCard)) sel.add(new Option(p.obra || 'Obra', p.idCard));
+    sel.value = p.idCard; sel.disabled = true;
+    $('fecha').value = p.fecha; $('clima').value = p.clima || ''; $('resp').value = p.resp || '';
+    for (const k of ['trabajos', 'materiales', 'medios', 'incidencias', 'observaciones']) $(k).value = p[k] || '';
+    for (const x of p.personal || []) persona({ n: x.n, h: x.h });
+    if (!p.fotos) return;
+    const vf = $('vistaFotos');
+    vf.innerHTML = '<span class="suave">Cargando las fotos del parte…</span>';
+    let fs = null;
+    try { fs = await PU.leerFotos(api, p.idCard, p.pdfId); } catch (e) { fs = null; }
+    if (editando !== p || !$('vistaFotos')) return;
+    vf.innerHTML = '';
+    if (!fs || !fs.length) {
+      vf.innerHTML = aviso('alerta', 'Las fotos de este parte no se pueden recuperar para el PDF nuevo (siguen en la tarjeta). Si las quieres en el PDF, vuelve a añadirlas.');
+      return;
+    }
+    fs.forEach((f, i) => {
+      const pr = { dataUrl: f.dataUrl, w: f.w, h: f.h, id: (p.fotosIds || [])[i] };
+      previas.push(pr);
+      const caja = document.createElement('span');
+      caja.style.cssText = 'position:relative;display:inline-block';
+      caja.innerHTML = '<img src="' + f.dataUrl + '"><button class="x" title="Quitar del parte" style="position:absolute;top:-6px;right:-6px;width:26px;height:26px;padding:0;border-radius:13px">✕</button>';
+      caja.querySelector('button').onclick = () => { previas.splice(previas.indexOf(pr), 1); caja.remove(); };
+      vf.appendChild(caja);
+    });
   }
 
   function persona(p) {
@@ -491,7 +530,11 @@
       const acc = await api('GET', 'cards/' + idObra + '/actions', { filter: 'commentCard', limit: 1000, fields: 'data,date', memberCreator_fields: 'fullName' });
       if ($('obra').value !== idObra || $('fecha').value !== f) return;
       const prev = PU.leerPartes(acc).find(p => p.fecha === f);
-      if (prev) $('previo').innerHTML = aviso('alerta', 'Ya hay un parte de esta obra del ' + PU.fDia(f) + ' (de ' + prev._autor + '). Si guardas otro, el nuevo sustituye al anterior.');
+      if (prev && (!editando || prev._id !== editando._id)) {
+        $('previo').innerHTML = aviso('alerta', 'Ya hay un parte de esta obra del ' + PU.fDia(f) + ' (de ' + prev._autor + '). Si guardas otro, el nuevo sustituye al anterior.') +
+          (editando ? '' : '<button class="sec" id="bEditPrev">✏️ Modificar ese parte</button>');
+        if ($('bEditPrev')) $('bEditPrev').onclick = () => { aEditar = prev; iniciarParte(); };
+      }
     } catch (e) { /* no crítico */ }
   }
 
@@ -513,65 +556,38 @@
       v: 1, fecha: $('fecha').value, obra: nombreObra, idCard: idObra, empresa: aj.empresa || '', cif: aj.cif || '',
       resp: $('resp').value.trim(), clima: $('clima').value, personal,
       trabajos: $('trabajos').value.trim(), materiales: $('materiales').value.trim(), medios: $('medios').value.trim(),
-      incidencias: $('incidencias').value.trim(), observaciones: $('observaciones').value.trim(), fotos: fotos.length || 0
+      incidencias: $('incidencias').value.trim(), observaciones: $('observaciones').value.trim(), fotos: fotos.length + previas.length
     };
     if (PU.textoParte(d).length > 15000) return msg('error', 'El parte es demasiado largo. Acorta los textos.');
     $('bGuardarP').disabled = true;
     try {
-      const ids = [], imgs = [], fDia = PU.fDia(d.fecha).replace(/\//g, '-');
-      for (let i = 0; i < fotos.length; i++) {
-        msg('info', 'Subiendo foto ' + (i + 1) + ' de ' + fotos.length + '…');
-        const c = await PU.comprimir(fotos[i]);
-        const nombre = 'Parte ' + fDia + ' - foto ' + (i + 1) + '.jpg';
-        const fd = new FormData();
-        fd.append('file', c.blob, nombre); fd.append('name', nombre);
-        const at = await api('POST', 'cards/' + idObra + '/attachments', null, fd);
-        if (at && at.id) ids.push(at.id);
-        if (c.w) imgs.push({ dataUrl: await PU.aDataUrl(c.blob), w: c.w, h: c.h });
-      }
-      if (ids.length) d.fotosIds = ids;
-      // PDF con las fotos dentro, adjunto a la tarjeta (si falla, el parte se guarda igual)
-      let pdfBlob = null, avisoPdf = '';
-      try {
-        msg('info', 'Creando el PDF del parte…');
-        pdfBlob = await PU.pdfParte(d, imgs, yo.fullName);
-        const usados = (await api('GET', 'cards/' + idObra + '/attachments', { fields: 'name' })).map(x => x.name);
-        const nombrePdf = PU.nombreLibre('Parte de obra ' + fDia, '.pdf', usados);
-        const fd = new FormData();
-        fd.append('file', pdfBlob, nombrePdf); fd.append('name', nombrePdf); fd.append('mimeType', 'application/pdf');
-        msg('info', 'Adjuntando el PDF a la tarjeta…');
-        const at = await api('POST', 'cards/' + idObra + '/attachments', null, fd);
-        if (at && at.id) { d.pdfId = at.id; d.pdfNombre = nombrePdf; }
-      } catch (e) {
-        if (e.sinAuth) throw e;
-        avisoPdf = 'El parte se ha guardado, pero no se pudo crear o adjuntar el PDF (' + e.message + ').';
-      }
-      // Copia en Google Drive: su enlace es el que abre el PDF con fotos desde Trello
+      const fDia = PU.fDia(d.fecha).replace(/\//g, '-');
+      // Copia en Google Drive (si está configurado): su enlace abre el PDF con fotos
       let pendienteDrive = false, avisoDrive = '';
-      if (aj.googleClientId && pdfBlob) {
+      const drive = aj.googleClientId ? async (blob, nombre) => {
         const tg = tokenG(60000);
-        if (!tg) pendienteDrive = true;
-        else {
-          try { msg('info', 'Guardando el PDF en Google Drive…'); d.driveUrl = await PU.subirDrive(tg, pdfBlob, d.pdfNombre || 'Parte de obra ' + fDia + '.pdf', nombreObra); }
-          catch (e) { if (e.sinGoogle) localStorage.removeItem(CLAVE_G); pendienteDrive = true; avisoDrive = e.sinGoogle ? '' : ' (' + e.message + ')'; }
-        }
-      }
-      msg('info', 'Guardando parte…');
-      const accion = await api('POST', 'cards/' + idObra + '/actions/comments', null, { text: PU.textoParte(d) });
-      let item = null;
-      try { msg('info', 'Apuntando el parte en los adjuntos de la obra…'); item = await PU.apuntarParte(api, idObra, d, imgs.length ? await PU.fotosEnlace(imgs) : ''); } catch (e) { if (e.sinAuth) throw e; }
-      if (pendienteDrive) {
-        try { await pendientes('poner', { pdf: pdfBlob, nombre: d.pdfNombre || 'Parte de obra ' + fDia + '.pdf', d, idAccion: accion && accion.id, idItem: item && item.id }); }
+        if (!tg) { pendienteDrive = true; return undefined; }
+        try { msg('info', 'Guardando el PDF en Google Drive…'); return await PU.subirDrive(tg, blob, nombre, nombreObra); }
+        catch (e) { if (e.sinGoogle) localStorage.removeItem(CLAVE_G); pendienteDrive = true; avisoDrive = e.sinGoogle ? '' : ' (' + e.message + ')'; return undefined; }
+      } : null;
+      const r = await PU.guardarParte(api, { d, nuevas: fotos, previas, editando, idYo: yo.id, autor: yo.fullName, drive, avance: t => msg('info', t) });
+      const pdfBlob = r.pdf, accion = r.accion, nF = r.nFotos, eraEdicion = !!editando;
+      const avisoPdf = r.avisoPdf ? 'El parte se ha guardado, pero no se pudo crear o adjuntar el PDF (' + r.avisoPdf + ').' : '';
+      if (!d.driveUrl) delete d.driveUrl;
+      editando = null; previas = [];
+      if (pendienteDrive && pdfBlob) {
+        try { await pendientes('poner', { pdf: pdfBlob, nombre: d.pdfNombre || 'Parte de obra ' + fDia + '.pdf', d, idAccion: accion && accion.id, idItem: null }); }
         catch (e) { pendienteDrive = false; avisoDrive = ' (no se pudo dejar pendiente en el móvil)'; }
-      }
+      } else pendienteDrive = false;
+      fotos = [];
       const imp = PU.url('imprimir.html') + '#p=' + PU.aB64(Object.assign({}, d, { empresa: aj.empresa, cif: aj.cif }));
-      app.innerHTML = '<div class="caja">' + aviso('ok', '✔ Parte del ' + PU.fDia(d.fecha) + ' guardado en «' + nombreObra + '»' + (fotos.length ? ' con ' + fotos.length + ' foto(s)' : '') +
-          (d.pdfId ? '. El PDF' + (fotos.length ? ' con las fotos' : '') + ' está adjunto en la tarjeta.' : '.')) +
+      app.innerHTML = '<div class="caja">' + aviso('ok', '✔ Parte del ' + PU.fDia(d.fecha) + (eraEdicion ? ' modificado' : ' guardado') + ' en «' + nombreObra + '»' + (nF ? ' con ' + nF + ' foto(s)' : '') +
+          (d.pdfId ? '. El PDF' + (nF ? ' con las fotos' : '') + (eraEdicion ? ' se ha sustituido por el nuevo' : ' está adjunto') + ' en la tarjeta.' : '.')) +
         (avisoPdf ? aviso('alerta', avisoPdf) : '') +
         (d.driveUrl ? aviso('ok', '☁️ PDF guardado en Google Drive: desde Trello se abre con las fotos.') : '') +
         (pendienteDrive ? aviso('alerta', 'Falta guardar el PDF en Google Drive' + avisoDrive + '. Pulsa el botón: el parte ya está en Trello y se completará solo al volver.') +
           '<button class="entrada" id="bDrivePend">☁️ Guardar en Google Drive</button>' : '') +
-        (pdfBlob ? '<button class="sec" id="bPdf">📄 Ver / compartir el PDF' + (fotos.length ? ' (con fotos)' : '') + '</button>' : '') +
+        (pdfBlob ? '<button class="sec" id="bPdf">📄 Ver / compartir el PDF' + (nF ? ' (con fotos)' : '') + '</button>' : '') +
         '<button class="sec" id="bImp">🖨 Vista para imprimir</button>' +
         '<button class="sec" id="bVerP">📂 Ver los partes de esta obra</button>' +
         '<button class="entrada" id="bNuevo">Hacer otro parte</button></div>' + pie();
@@ -676,7 +692,9 @@
           '<div class="txt">' + PU.esc((p.trabajos || '').slice(0, 160)) + ((p.trabajos || '').length > 160 ? '…' : '') + '</div>' +
           '<div class="acc"><button class="sec bV">🖨 Ver parte</button>' +
           (p.driveUrl ? '<button class="sec bD">📄 PDF con fotos</button>' : '') +
+          (p.idCard && !viejo ? '<button class="sec bE">✏️ Modificar</button>' : '') +
           (p.idCard ? '<button class="sec bT">📎 Abrir en Trello</button>' : '') + '</div>';
+        if (div.querySelector('.bE')) div.querySelector('.bE').onclick = () => { aEditar = p; mostrar('parte'); };
         if (p.driveUrl) div.querySelector('.bD').onclick = () => abrirImpresion(p.driveUrl);
         div.querySelector('.bV').onclick = () => {
           const d = Object.assign({}, p, { empresa: aj.empresa, cif: aj.cif });
