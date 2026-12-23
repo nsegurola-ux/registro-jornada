@@ -1,0 +1,86 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Cómo instalar «Jornada» en el móvil</title>
+<style>
+  body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; background: #f1f2f4; color: #172b4d; font-size: 17px; line-height: 1.45; }
+  header { background: #172b4d; color: #fff; padding: 18px 16px; }
+  header h1 { margin: 0; font-size: 21px; }
+  header p { margin: 6px 0 0; opacity: .85; font-size: 15px; }
+  main { max-width: 640px; margin: 0 auto; padding: 12px 14px 40px; }
+  section { background: #fff; border-radius: 10px; padding: 14px 16px; margin: 14px 0; box-shadow: 0 1px 2px rgba(9,30,66,.15); }
+  h2 { font-size: 19px; margin: 0 0 8px; }
+  ol { padding-left: 22px; margin: 6px 0; }
+  li { margin: 7px 0; }
+  .ojo { background: #fff7d6; border-left: 4px solid #e2b203; padding: 8px 12px; border-radius: 6px; margin: 10px 0; font-size: 15px; }
+  b { color: #0c66e4; }
+  .tabs { display: flex; gap: 8px; margin: 14px 0 0; }
+  .tabs button { flex: 1; font-size: 16px; padding: 10px; border-radius: 8px; border: 2px solid #0c66e4; background: #fff; color: #0c66e4; font-weight: 600; }
+  .tabs button.on { background: #0c66e4; color: #fff; }
+  @media print { .tabs { display: none; } section { box-shadow: none; border: 1px solid #ccc; } .sist { display: block !important; } }
+</style>
+</head>
+<body>
+<header>
+  <h1>⏱ «Jornada» en tu móvil</h1>
+  <p>Para fichar la entrada y la salida y hacer los partes de obra con fotos. Se instala una sola vez.</p>
+</header>
+<main>
+  <section>
+    <h2>Antes de empezar</h2>
+    <ol>
+      <li>Necesitas una <b>cuenta de Trello</b> y ser <b>miembro del tablero</b> de la empresa. Si no lo eres, pídeselo al encargado.</li>
+      <li>Ten a mano el <b>enlace</b> que te ha enviado la empresa por WhatsApp o por correo.</li>
+    </ol>
+  </section>
+
+  <div class="tabs"><button id="tI" class="on">iPhone</button><button id="tA">Android</button></div>
+
+  <section id="sI" class="sist">
+    <h2>📱 iPhone</h2>
+    <ol>
+      <li>Mantén el dedo sobre el enlace y elige <b>Abrir en Safari</b>. Tiene que ser en <b>Safari</b>: desde WhatsApp, Gmail o Chrome no se puede añadir a la pantalla de inicio.</li>
+      <li>Pulsa <b>Conectar con Trello</b>, entra con tu cuenta de Trello y pulsa <b>Permitir</b>. Volverás a la app.</li>
+      <li>Abajo en Safari, pulsa el botón <b>Compartir</b> (el cuadrado con la flecha hacia arriba ⬆️).</li>
+      <li>Desliza hacia abajo y pulsa <b>Añadir a pantalla de inicio</b> y luego <b>Añadir</b>.</li>
+      <li>Ya tienes el icono <b>«Jornada»</b>. Usa siempre ese icono, no el enlace.</li>
+    </ol>
+    <div class="ojo">Al abrir el icono por primera vez te volverá a pedir <b>Conectar con Trello</b>: es normal, solo pasa una vez.</div>
+  </section>
+
+  <section id="sA" class="sist" style="display:none">
+    <h2>🤖 Android</h2>
+    <ol>
+      <li>Abre el enlace con <b>Chrome</b>. Si se abre dentro de WhatsApp, pulsa los tres puntos ⋮ y elige <b>Abrir en Chrome</b>.</li>
+      <li>Pulsa <b>Conectar con Trello</b>, entra con tu cuenta de Trello y pulsa <b>Permitir</b>. Volverás a la app.</li>
+      <li>En Chrome, pulsa los tres puntos ⋮ arriba a la derecha y elige <b>Añadir a pantalla de inicio</b> (o <b>Instalar aplicación</b>). Luego pulsa <b>Añadir</b>.</li>
+      <li>Ya tienes el icono <b>«Jornada»</b>. Usa siempre ese icono, no el enlace.</li>
+    </ol>
+  </section>
+
+  <section>
+    <h2>Uso diario</h2>
+    <ol>
+      <li><b>⏱ Fichar</b>: al empezar, pulsa <b>Fichar ENTRADA</b>. Al terminar o al salir a comer, pulsa <b>Fichar SALIDA</b>. Si se te olvidó, pon la hora real y el motivo.</li>
+      <li><b>📋 Nuevo parte</b> (encargados): elige la obra, toca los nombres de quienes han estado y pon sus horas. Rellena los trabajos, haz las fotos y pulsa <b>Guardar parte</b>. El PDF con las fotos queda en la tarjeta de la obra en Trello.</li>
+      <li><b>📂 Ver partes</b>: ver, <b>compartir en PDF</b> (correo, WhatsApp, imprimir…) o <b>modificar</b> un parte ya hecho.</li>
+    </ol>
+    <div class="ojo">La app se actualiza sola. Si alguna vez dice que la conexión con Trello ha caducado, pulsa otra vez <b>Conectar con Trello</b>.</div>
+  </section>
+</main>
+<script>
+  const ios = /iPhone|iPad|iPod/.test(navigator.userAgent), and = /Android/.test(navigator.userAgent);
+  function ver(i) {
+    document.getElementById('sI').style.display = i ? '' : 'none';
+    document.getElementById('sA').style.display = i ? 'none' : '';
+    document.getElementById('tI').className = i ? 'on' : '';
+    document.getElementById('tA').className = i ? '' : 'on';
+  }
+  document.getElementById('tI').onclick = () => ver(true);
+  document.getElementById('tA').onclick = () => ver(false);
+  ver(!and || ios);
+</script>
+</body>
+</html>
